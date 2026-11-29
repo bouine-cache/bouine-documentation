@@ -16,6 +16,7 @@ per command. Values resolve **flag > environment > default**:
 | `--server` | `BOUINE_SERVER` | `127.0.0.1:9000` |
 | `--token` | `BOUINE_TOKEN` | (admin token from config) |
 | `--format` | `BOUINE_FORMAT` | `text` |
+| `--remotes-file` | `BOUINE_REMOTES_FILE` | `$XDG_CONFIG_HOME/bouine/remotes.yaml` (i.e. `~/.config/bouine/remotes.yaml`) — since v0.7.0 |
 
 So scripts can export the connection once and the admin token never has to
 be typed on a command line:
@@ -38,9 +39,12 @@ bouine config set <key> <value> [--dry-run]
 bouine config diff [<a.yaml> <b.yaml>]
 bouine config reload [--file <path>]
 bouine completion bash|zsh|fish
-bouine purge <url>
-bouine ban host_regex=example.com path_regex=^/api
-bouine refresh <url>
+bouine purge <url> [--remote NAME | -l k=v,...] [--dry-run]
+bouine ban host_regex=example.com path_regex=^/api [--remote NAME | -l k=v,...] [--dry-run]
+bouine refresh <url> | --surrogate-key <tag> [--remote NAME | -l k=v,...] [--dry-run]
+bouine remote                       # list remotes (since v0.7.0)
+bouine remote use <name>            # set current-remote (since v0.7.0)
+bouine remote delete <name>         # remove a remote (since v0.7.0)
 bouine keys find <url> [--peer]
 bouine keys top [--limit N] [--class miss|stale|revalidated|bypass]
 bouine keys recent [--limit N] [--class miss|stale|revalidated|bypass]
@@ -131,6 +135,74 @@ bouine config reload --file /etc/bouine/config.yaml
 Reload is per-node; rollback is operational (reload the previous git-tracked
 file). Audited via `bouine_config_reloads_total{result}`.
 
+Since v0.7.0 (phase 2), reload only applies the daemon's **boot config
+file**: a differing `path` / `--file` is rejected with 400. With
+`experimental.config_reload` on, the route table and upstream pool targets
+swap live in one atomic snapshot, and in a strong-mode cluster the reload
+fans out to every live peer (`POST /v1/peer/config/reload`) with a
+generation counter plus the SHA-256 of the resolved config, reporting
+`applied_all` vs `applied_local_only`; `${VAR}` divergence between peers is
+reported as `stale_config`, and rejoining peers are caught up on join
+(`config_gen` in `GET /v1/status`). Non-fatal validation warnings (e.g. a
+`stayin_alive` route whose pool has no health signal) are surfaced in the
+reload logs.
+
+## Named remotes and multi-target fan-out (since v0.7.0)
+
+A user-scoped **remotes file** names bouine deployments with per-remote
+credentials and labels (issue #953, ADR-0076). The path resolves
+**flag > environment > default**: `--remotes-file` > `$BOUINE_REMOTES_FILE`
+> `$XDG_CONFIG_HOME/bouine/remotes.yaml` (`~/.config/bouine/remotes.yaml`).
+
+```yaml
+# ~/.config/bouine/remotes.yaml
+current-remote: prod
+remotes:
+  - name: prod
+    server: https://bouine-admin.example.com:9000
+    token-env: BOUINE_PROD_TOKEN      # token read from this env var at call time
+    labels: {region: eu}
+  - name: staging
+    server: kube://bouine/bouine-admin:9000   # via the K8s API-server services/proxy subresource
+    token-file: ~/.secrets/bouine-staging    # must be mode 0600; no literal token in the file
+    labels: {region: eu, env: staging}
+  - name: local
+    server: http://127.0.0.1:9000
+    allow-insecure: true              # required for plaintext non-loopback servers
+```
+
+- Each remote carries a credential via **`token-env`** (name of an
+  environment variable) or **`token-file`** (path to a file that must be
+  mode **0600**); setting both is an error, and a literal token in the file
+  is unsupported. `labels` are arbitrary `k=v` pairs used for selection.
+- `purge`, `ban`, and `refresh` accept **`--remote NAME`** (use one named
+  remote) or **`-l/--selector k=v,...`** (all remotes whose labels match) and
+  **fan out sequentially**, printing per-remote results and exiting with a
+  truthful exit code (non-zero if any remote failed). **`--dry-run`** prints
+  the plan without sending anything. `--server`, `--remote`, and `--selector`
+  are mutually exclusive; without any of them the file's `current-remote` is
+  used when set. `--token`/`$BOUINE_TOKEN` cannot be combined with remotes —
+  named remotes always use their own `token-env`/`token-file` credential.
+- `kube://<namespace>/<service>:<port>` remotes reach the admin API through
+  the Kubernetes API-server `services/proxy` subresource (ADR-0077) instead
+  of `kubectl port-forward` — handy from inside the cluster or with
+  in-cluster credentials; the daemon strips one leading `/proxy` path
+  segment on the admin listener. Plaintext write remotes to non-loopback
+  hosts are refused unless `allow-insecure: true`.
+- Manage the file with:
+
+```bash
+bouine remote                    # list remotes (CUR / NAME / SERVER / LABELS)
+bouine remote use staging        # set current-remote
+bouine remote delete staging     # remove a remote
+```
+
+```bash
+bouine purge https://example.com/page --remote prod
+bouine ban host_regex=example.com path_regex=^/api/ -l env=staging --dry-run
+bouine refresh https://example.com/page --remote prod --format json
+```
+
 ## completion
 
 Generates shell completion scripts for bash, zsh, or fish.
@@ -150,15 +222,18 @@ Add to your shell profile for persistence.
 
 ## purge
 
-Purges a single URL from the cache.
+Purges a single URL from the cache. With `--remote NAME` or `-l k=v,...`
+(since v0.7.0) the purge fans out to the matching named remotes — see
+[Named remotes](#named-remotes-and-multi-target-fan-out-since-v0-7-0).
 
 ```bash
 bouine purge https://example.com/page
+bouine purge https://example.com/page --remote prod
 ```
 
 ## ban
 
-Issues a predicate-based ban. The CLI supports `host_regex` and `path_regex`. Surrogate-key bans are available via the [admin API](../api/) only.
+Issues a predicate-based ban. The CLI supports `host_regex` and `path_regex`. Surrogate-key bans are available via the [admin API](../api/) only. Like `purge`, `ban` accepts `--remote` / `-l` fan-out since v0.7.0.
 
 ```bash
 bouine ban host_regex=example.com path_regex=^/api
@@ -171,6 +246,21 @@ Soft-purges a URL (marks it stale, triggers background revalidation on next requ
 ```bash
 bouine refresh https://example.com/page
 ```
+
+Since v0.7.0, `--surrogate-key <tag>` soft-purges **every cached object
+carrying a surrogate tag** (Surrogate-Key / Cache-Tag / X-Cache-Tags) instead
+of a single URL — in a cluster the tag fans out as a single event per peer,
+and Cloudflare propagation issues a `PurgeByTags` when `propagate.refresh`
+is on:
+
+```bash
+bouine refresh --surrogate-key product-456
+# API: POST /v1/refresh {"surrogate_key":"product-456"} → {"status":"refreshed","count":N}
+```
+
+`count` is the number of locally stored keys actually soft-purged (a lower
+bound when the per-call cap binds). Like `purge`, `refresh` accepts
+`--remote` / `-l` fan-out since v0.7.0.
 
 ## keys (since v0.6.0)
 

@@ -13,7 +13,7 @@ description: "bouine 添加的 HTTP 响应头。"
 | `HIT` | 从缓存返回（新鲜） |
 | `MISS` | 从源站获取并已缓存 |
 | `STALE` | 从缓存返回（过期，在 stale-while-revalidate 或 stale-if-error 窗口内） |
-| `BYPASS` | 绕过缓存（no-store、no-cache、路由禁用缓存，或 SSE 请求） |
+| `BYPASS` | 绕过缓存（no-store、no-cache、路由禁用缓存 —— 自 v0.7.0 起也包括 `cache.enabled: false` 的代理路由，或 SSE 请求） |
 | `REVALIDATED` | 向源站的条件请求返回 304，从缓存返回并更新新鲜度 |
 
 ```bash

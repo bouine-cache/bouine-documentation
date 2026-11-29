@@ -25,6 +25,7 @@ so both caches are invalidated atomically from the operator's point of view.
 | `POST /v1/ban` with literal `path_regex` (no metacharacters) | `PurgeByPrefixes` |
 | `POST /v1/ban` with literal `host_regex` | `PurgeByHostnames` |
 | `POST /v1/refresh` (URL) | `PurgeSingleFile` |
+| `POST /v1/refresh` with `surrogate_key` (since v0.7.0) | `PurgeByTags` |
 | `POST /v1/ban` with complex regex | skipped — `bouine_cloudflare_purge_skipped_total` incremented |
 
 Regex-based bans that contain metacharacters (e.g. `.*`, `[0-9]+`, `|`) cannot

@@ -82,7 +82,14 @@ path — the [hot-config knobs](/docs/reference/config/#hot-configuration)
 (`bouine config set`, e.g. `cluster.ban_ttl`) and experimental
 `bouine config reload` (behind `experimental.config_reload`), which applies
 a config file to a running daemon and reports what still needs a restart.
-Runtime overrides are ephemeral and lost at restart; reload is per-node.
+Runtime overrides are ephemeral and lost at restart; reload is per-node —
+except since v0.7.0 (phase 2), where a strong-mode cluster reload fans out to
+every live peer (`POST /v1/peer/config/reload`) and swaps the route table
+and pool targets live in one atomic snapshot, reporting `applied_all` vs
+`applied_local_only`; reload only applies the daemon's boot config file (a
+differing path is rejected with 400), and `GET /v1/status` exposes a
+`config_gen` generation counter. See
+[Experimental features](/docs/configuration/experimental/#config-reload-experimental).
 
 The graceful shutdown sequence (below) ensures zero-5xx rolling updates
 when combined with a PodDisruptionBudget and readiness probes.

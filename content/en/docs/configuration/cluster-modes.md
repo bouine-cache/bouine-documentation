@@ -192,7 +192,19 @@ Every node is independent — no sharding, no peer-fetch. Each node caches whate
 | Purge | HTTP fan-out + gossip | Gossip only |
 | Ban | HTTP fan-out + gossip | Gossip only |
 | Refresh | HTTP POST to owner | Gossip only |
+| Refresh by surrogate key (since v0.7.0) | Single event per peer (`/v1/peer/refresh/surrogate`, new gossip frame kind); each peer refreshes only what it holds | Gossip frame |
 | Data-plane invalidation (POST/PUT/DELETE) | Batched broadcast, all modes (since v0.5.26) | Batched broadcast (gossip) |
+
+### Hot config reload fan-out (since v0.7.0)
+
+With `experimental.config_reload` on, a `POST /v1/config/reload` in a
+strong-mode cluster fans out to every live peer (`POST /v1/peer/config/reload`,
+admin token) with a generation counter plus the SHA-256 of the resolved
+config and collects per-peer acks. Cache-key-form changes are gated on every
+live peer acking (`applied_all` vs `applied_local_only`), `${VAR}` divergence
+between peers is reported as `stale_config`, and rejoining peers are caught
+up via a push on join. `GET /v1/status` exposes a `config_gen` field for a
+generation-skew alert. See [Experimental features](/docs/configuration/experimental/#config-reload-experimental).
 
 ---
 

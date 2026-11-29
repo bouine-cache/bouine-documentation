@@ -63,4 +63,15 @@ kubectl logs statefulset/bouine -n <namespace> | grep "admin token"
 bouine purge https://example.com/page --token your-secret-token
 ```
 
+### CLI remotes file credentials (since v0.7.0)
+
+The CLI's [named remotes file](/docs/reference/cli/#named-remotes-and-multi-target-fan-out-since-v0-7-0)
+(`~/.config/bouine/remotes.yaml`, or `--remotes-file` / `$BOUINE_REMOTES_FILE`)
+stores per-remote credentials instead of a shared `--token`: each remote
+names a **`token-env`** (environment variable holding the admin token) or a
+**`token-file`** (path to a file that must be mode **0600** — a literal
+token in the file is unsupported, and setting both fields is an error).
+`--token`/`$BOUINE_TOKEN` cannot be combined with `--remote`, `--selector`,
+or a `current-remote` entry: named remotes always use their own credential.
+
 Read-only endpoints (`/healthz`, `/readyz`, `/metrics`, `/version`, `/v1/cluster/peers`) never require authentication.

@@ -13,7 +13,7 @@ Indique comment la réponse a été servie.
 | `HIT` | Servi depuis le cache (frais) |
 | `MISS` | Récupéré depuis l'origine et mis en cache |
 | `STALE` | Servi depuis le cache (stale, dans la fenêtre stale-while-revalidate ou stale-if-error) |
-| `BYPASS` | Cache contourné (no-store, no-cache, cache désactivé pour la route, ou requête SSE) |
+| `BYPASS` | Cache contourné (no-store, no-cache, cache désactivé pour la route — y compris les routes pool avec `cache.enabled: false` depuis v0.7.0 — ou requête SSE) |
 | `REVALIDATED` | Requête conditionnelle à l'origine a renvoyé 304, servi depuis le cache avec une fraîcheur mise à jour |
 
 ```bash

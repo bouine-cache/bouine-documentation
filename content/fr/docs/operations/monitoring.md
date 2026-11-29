@@ -127,6 +127,7 @@ for cost numbers and rollback.
 | `bouine_vary_cap_hits_total` | counter | Vary-variant insertions rejected because the route's `max_variants` cap was exceeded (per-route since v0.5.25; built-in default 1024). |
 | `bouine_vary_drift_total` | counter | Revalidations that detected a changed origin `Vary` declaration and purged the primary key (since v0.5.27). Expect a one-cycle hit-ratio dip per drifted key; a sustained non-zero rate means an origin is changing its Vary surface under a live cache. See [Vary drift detection](/docs/configuration/cache-policy/#vary-drift-detection-since-v0527). |
 | `bouine_hot_store_reaper_grace_holds_total` | counter | Expired entries held (not reaped) on `stayin_alive` routes while the route's origin pool has no healthy target (since v0.5.22). |
+| `bouine_hot_store_grace_evict_skips_total` | counter | Hot-tier SIEVE capacity-eviction passes that skipped `stayin_alive`-graced victims before evicting them (up to `maxEvictSkips` = 4 probes per eviction) — since v0.7.0, #947. |
 
 **Cache utilisation** (PromQL):
 ```promql

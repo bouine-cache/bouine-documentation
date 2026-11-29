@@ -31,6 +31,8 @@ These are always accessible without authentication — required for K8s probes a
 | `/v1/cluster/peers` | GET |
 
 > Internal peer RPC endpoints (`/v1/peer/purge`, `/v1/peer/ban`, `/v1/peer/fetch`, `/v1/peer/metrics`, and since v0.6.0 `/v1/peer/config/hot` and `/v1/peer/keys/find`) are also auth-exempt. They are used for cluster-internal communication and not listed here. Peer routes use strict JSON framing: unknown fields and trailing data are rejected.
+>
+> Since v0.7.0, two more peer RPCs exist: `/v1/peer/refresh/surrogate` (a surrogate-key refresh fans out as a single event per peer, new gossip frame kind) and `/v1/peer/config/reload` (admin-token-authenticated hot-reload fan-out with a generation counter and the SHA-256 of the resolved config; peers answer `applied` / `stale_config` acks). The admin listener strips one leading `/proxy` path segment, so `kube://` remotes can reach it through the Kubernetes API-server `services/proxy` subresource.
 
 ## Endpoints
 
@@ -47,14 +49,15 @@ These are always accessible without authentication — required for K8s probes a
 | `/v1/purge/batch` | POST | ✓ | `{"urls":["..."]}` | `{"status":"purged","count":N,"failed":N}` |
 | `/v1/ban` | POST | ✓ | `{"host_regex":"...","path_regex":"..."}` | `{"status":"banned","count":N}` |
 | `/v1/refresh` | POST | ✓ | `{"url":"https://example.com/a"}` | `{"status":"refreshed"}` |
+| `/v1/refresh` | POST | ✓ | `{"surrogate_key":"product-456"}` (since v0.7.0) | `{"status":"refreshed","count":N}` — soft-purges every cached object carrying the surrogate tag |
 | `/v1/auth/check` | GET | ✓ | — | `{"status":"ok"}` _(only mounted when admin token is configured)_ |
 | `/v1/cloudflare/status` | GET | ✓ | — | Cloudflare status JSON _(only mounted when Cloudflare is configured)_ |
 | `/v1/stats` | GET | ✓ | — | Runtime stats JSON (store entries, ring info, URL ring) |
 | `/v1/config` | GET | ✓ | — | Read-only JSON view of the running configuration |
 | `/v1/config/hot` | GET | ✓ | — | List hot-config knobs with live value and source (since v0.6.0) |
 | `/v1/config/hot` | POST | ✓ | — | Apply a validated hot-config point mutation (since v0.6.0); fans out to peers in strong mode |
-| `/v1/config/reload` | POST | ✓ | — | Apply a config file to the running daemon (since v0.6.0, experimental, behind `experimental.config_reload`) |
-| `/v1/status` | GET | ✓ | — | Node overview: node, cache, origins, cluster, insights (since v0.6.0) |
+| `/v1/config/reload` | POST | ✓ | — | Apply the daemon's boot config file to the running daemon (since v0.6.0, experimental, behind `experimental.config_reload`). Since v0.7.0: a differing `path` is rejected with 400, the route table and pool targets swap live in one atomic snapshot, and in strong mode the reload fans out to peers (see below) reporting `applied_all` / `applied_local_only` / `stale_config` |
+| `/v1/status` | GET | ✓ | — | Node overview: node, cache, origins, cluster, insights (since v0.6.0); includes the `config_gen` generation counter since v0.7.0 (generation-skew alert) |
 | `/v1/explain?url=...` | GET | ✓ | — | Structured cache-decision tree for one URL (since v0.6.0) |
 | `/v1/keys/find?url=...` | GET | ✓ | — | Cache state of a URL via a side-effect-free store probe (since v0.6.0) |
 | `/v1/keys/top` | GET | ✓ | — | Most-requested URL prefixes with per-cache-result breakdown (since v0.6.0) |

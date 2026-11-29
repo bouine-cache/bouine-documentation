@@ -30,6 +30,11 @@ The delivery mechanism depends on `cluster.mode`:
 | `strong` | HTTP fan-out + gossip dual path | HTTP fan-out + gossip dual path | HTTP POST to owner node |
 | `eventual` | Gossip only (1–5 s convergence) | Gossip only (1–5 s convergence) | Gossip only |
 
+**Refresh by surrogate key** (since v0.7.0) is delivered as a **single event
+per peer** (`/v1/peer/refresh/surrogate`, a new gossip frame kind) in `strong`
+mode and as one gossip frame in `eventual` mode — each peer refreshes only
+what it holds, not one event per key.
+
 See [Clustering](/docs/configuration/cluster-modes/) for details on choosing a mode.
 
 ### Data-plane invalidation also propagates (since v0.5.26)
@@ -110,12 +115,39 @@ curl -X POST http://127.0.0.1:9000/v1/refresh \
 
 Marks the entry stale — the next request triggers revalidation. If the origin returns `304`, the cached body is reused; the TTL is refreshed from the updated headers.
 
+### Refresh by surrogate key (since v0.7.0)
+
+`POST /v1/refresh` also accepts `{"surrogate_key": "..."}` to soft-purge every
+cached object carrying a surrogate tag (Surrogate-Key / Cache-Tag /
+X-Cache-Tags), returning `{"status":"refreshed","count":N}`:
+
+```bash
+# CLI
+bouine refresh --surrogate-key product-456 --token <token>
+
+# API
+curl -X POST http://127.0.0.1:9000/v1/refresh \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"surrogate_key":"product-456"}'
+```
+
+`count` is the number of locally stored keys actually soft-purged (keys
+evicted between resolution and purge are not counted); it is a lower bound
+when the per-call cap binds. In a cluster the tag fans out as a single event
+per peer and each peer refreshes only what it holds; Cloudflare propagation
+issues a `PurgeByTags` when `propagate.refresh` is on. The hot-tier surrogate
+reverse index **tombstones any tag exceeding 64k keys** and serves it by scan
+instead, so a runaway tag cannot make refreshes silently partial. The URL
+form is unchanged, and the two forms are mutually exclusive (sending both is
+a 400). The Go SDK entry point is `Client.RefreshSurrogate`.
+
 | Scenario | Use |
 |---|---|
 | Content is wrong / security issue | **Purge** |
 | Content updated, old is OK temporarily | **Refresh** |
 | Bulk invalidation by pattern | **Ban** |
-| Invalidate all pages for a product | **Ban (surrogate key)** |
+| Invalidate all pages for a product | **Ban (surrogate key)**, or **refresh by surrogate key** since v0.7.0 to only mark them stale |
 
 ## Dashboard invalidation
 
