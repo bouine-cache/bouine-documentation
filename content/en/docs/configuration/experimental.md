@@ -21,7 +21,7 @@ experimental:
 
 | Field | Default | Description |
 ---|---|---|
-| `config_reload` | `false` | Enable `bouine config reload` / `POST /v1/config/reload` to apply a config file to a running daemon without a restart (since v0.6.0, issue #817, phase 1). See [Hot configuration](../#hot-configuration). |
+| `config_reload` | `false` | Enable `bouine config reload` / `POST /v1/config/reload` to apply a config file to a running daemon without a restart (since v0.6.0, issue #817; phase 1 since v0.6.0, **phase 2 since v0.7.0** — live route table + pool target swap with cluster fan-out, #951, ADR-0075). See [Config reload](#config-reload-experimental) below and [Hot configuration](../reference/config/#hot-configuration). |
 
 ## Retired keys (accepted but ignored, since v0.6.0)
 
@@ -111,7 +111,8 @@ per-hit header appends entirely.
 ## Config reload (experimental)
 
 > Available since v0.6.0, experimental, off by default. Enable with
-> `experimental.config_reload: true`.
+> `experimental.config_reload: true`. Phase 2 (live route/pool swap with
+> cluster fan-out) landed in v0.7.0 behind the same flag.
 
 `bouine config reload` (and `POST /v1/config/reload`) applies a config file
 to a running daemon without a restart:
@@ -122,6 +123,36 @@ to a running daemon without a restart:
 
 A daemon with the flag off answers 503 with the opt-in instructions.
 The CLI prints `needs_restart` loudly; rollback is operational (reload the
-previous git-tracked file). Reload is per-node — cluster-coordinated switch
-and the route/pool phase 2 land separately. Audit rides slog plus
+previous git-tracked file). Audit rides slog plus
 `bouine_config_reloads_total{result}` and the admin write rate limit.
+
+### Phase 2 (since v0.7.0, #951, ADR-0075)
+
+With the flag on, the **route table and upstream pool targets now swap
+live**, in one atomic snapshot behind a single atomic pointer on the
+engine: the data plane does one atomic load per request and the hit path
+stays zero-allocation. Pool target lists swap under the pool lock with
+unchanged addresses keeping their health state; pools added by a reload
+start their probe/reaper goroutines at swap and removed pools are closed;
+changed routes get rebuilt handlers (closed at swap, unchanged routes keep
+theirs).
+
+In a strong-mode cluster the reload **fans out to every live peer**
+(`POST /v1/peer/config/reload`, admin token) with a generation counter plus
+the SHA-256 of the resolved config and collects per-peer acks:
+
+- cache-key-form changes are gated on **every live peer acking** — the
+  result reports `applied_all` vs `applied_local_only`;
+- `${VAR}` divergence between peers is reported as `stale_config`;
+- rejoining peers are caught up via a push on join, and `GET /v1/status`
+  exposes a `config_gen` field for a generation-skew alert.
+
+Two semantics changed in v0.7.0:
+
+- `POST /v1/config/reload` and `bouine config reload` now only reload the
+  daemon's **boot config file** — a differing `path` / `--file` is rejected
+  with 400.
+- Non-fatal validation warnings (`Config.Warnings`, e.g. a `stayin_alive`
+  route whose origin pool has neither `health.passive.consecutive_5xx` nor
+  an active health check, #933) are surfaced by the reload logs in addition
+  to `bouine serve` and `bouine config validate`.

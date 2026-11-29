@@ -110,6 +110,12 @@ ban, err := c.Ban(ctx, api.BanExpr{
 
 // Soft-purge (mark stale, revalidate on next request)
 refresh, err := c.Refresh(ctx, "https://example.com/page")
+
+// Soft-purge every object carrying a surrogate tag (since v0.7.0):
+// fans out as a single event per peer in a cluster, and issues a
+// Cloudflare PurgeByTags when propagate.refresh is on
+refreshSurrogate, err := c.RefreshSurrogate(ctx, "product-456")
+// refreshSurrogate.Count = locally soft-purged keys
 ```
 
 ### Authentication

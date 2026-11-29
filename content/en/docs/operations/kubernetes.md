@@ -97,6 +97,35 @@ readinessProbe:
   failureThreshold: 3
 ```
 
+## Reaching the admin API without port-forward (since v0.7.0)
+
+Instead of `kubectl port-forward svc/bouine-admin 9000:9000`, the CLI can
+reach the admin API through the Kubernetes API-server `services/proxy`
+subresource (ADR-0077) using a `kube://` remote — no local port, no extra
+process, works from inside the cluster with the pod's service account:
+
+```yaml
+# ~/.config/bouine/remotes.yaml
+remotes:
+  - name: prod
+    server: kube://bouine/bouine-admin:9000   # kube://<namespace>/<service>:<port>
+    token-env: BOUINE_PROD_TOKEN
+    labels: {env: prod}
+```
+
+```bash
+bouine purge https://example.com/page --remote prod
+bouine status --remote prod
+```
+
+The daemon strips one leading `/proxy` path segment on the admin listener, so
+requests arriving via the API-server proxy (`/api/v1/namespaces/<ns>/services/<svc>:<port>/proxy/v1/...`)
+route correctly. The service account needs `services/proxy` RBAC
+(`get` on `services/proxy` in the target namespace). See
+[Named remotes](/docs/reference/cli/#named-remotes-and-multi-target-fan-out-since-v0-7-0)
+for the full remotes-file format, label selectors (`-l k=v,...`), and
+fan-out.
+
 ## Troubleshooting
 
 See the [Troubleshooting](/docs/operations/troubleshooting/#rolling-restart-produces-503502) page for rolling restart issues (503/502 during rollout, stuck rollouts, etc.).

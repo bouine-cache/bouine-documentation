@@ -73,7 +73,7 @@ A route must specify exactly one of `pool` or `static.root`. The former proxies 
 
 | Field | Default | Description |
 |---|---|---|
-| `name` | `""` | Human-readable label used in Prometheus `route` label and the dashboard. Defaults to the host + path predicate when empty (a `match.path` regex is shown verbatim). |
+| `name` | `""` | Human-readable label used in Prometheus `route` label and the dashboard. Defaults to the host + path predicate when empty (a `match.path` regex is shown verbatim). **Since v0.7.0 the effective route identity (explicit `name`, else derived name plus full match predicate) must be unique across the config** — configs with colliding derived route names, which previously merged silently into one Prometheus `route` label, now fail validation. Rename one of the routes (#951). |
 | `match.host` | `""` | Match on `Host` header (empty = any). Since v0.5.27 a leading `*.` performs a suffix match anchored on the label boundary: `*.staging.example.com` covers `abc.staging.example.com` and the whole per-PR subdomain tree, never the bare `staging.example.com` or `evilstaging.example.com`. Any wildcard that is not the single leading `*.` form is rejected at config validation. |
 | `match.path_prefix` | `""` | Match on URL path prefix (empty = any) |
 | `match.path` | `""` | Anchored RE2 pattern matched against the request path, query excluded, e.g. `^/[a-z]{2}-[a-z]{2}/l/campaign-.*$` (since v0.5.27). Mutually exclusive with `path_prefix`. Validation rejects invalid regexes, unanchored patterns, patterns over 512 B, and control bytes. Regexes compile once at startup, so route resolution never pays compile cost; prefix-only route tables keep their zero-alloc hit path. Reduces `route`-label and config cardinality versus the per-host/per-page route explosion they replace. |
@@ -97,14 +97,14 @@ A route must specify exactly one of `pool` or `static.root`. The former proxies 
 
 | Field | Default | Description |
 |---|---|---|
-| `enabled` | `true` | Set to `false` to bypass caching for this route |
+| `enabled` | `true` | Set to `false` to bypass caching for this route. **Since v0.7.0 this is also honored on proxied (pool) routes** (ADR-0074): the route becomes a pure reverse proxy — every safe-method request takes the BYPASS path decided once at boot (no store lookup, no store write, no peer RPC, no in-flight sharing), answers `X-Cache: BYPASS`, still applies the route's policies, and forwards origin freshness headers untouched. Storage-side cache knobs set on a disabled route are rejected as dead config at validation, and the `route_defaults` merges for `bypass_on_user_agent` / `key.cookie_values` skip disabled routes. |
 | `ttl_default` | `0` | Default TTL when origin has no `Cache-Control` |
 | `ttl_override` | `0` | Force bouine's internal TTL regardless of upstream `Cache-Control`/`Expires`; upstream headers are forwarded unaltered. Since v0.5.29 the override applies to success and redirect responses only (status < 400) — storable error responses follow the negative-caching TTL ladder (origin explicit freshness > `negative_ttl` > heuristic > `ttl_default`) instead of being pinned fresh for the override duration. See [TTL override](/docs/configuration/cache-policy/#ttl-override). |
 | `stale_while_revalidate` | `0` | Serve stale while refreshing in background |
 | `stale_if_error` | `0` | Serve stale on origin 5xx |
 | `negative_ttl` | `0` | Cache 404/405/410/501 responses for this duration. Since v0.5.22 also accepts a per-status map — `negative_ttl: {404: 1m, 5xx: 10s, 410: 0}` (exact codes 400–599, classes `4xx`/`5xx`, exact shadows class, `0` disables that status) — which outranks `ttl_default`/heuristic freshness for the statuses it covers. See [Negative caching](/docs/configuration/cache-policy/#negative-caching). |
 | `jitter_percent` | `0` | Random ±N% on TTLs to prevent stampedes (0–50) |
-| `stayin_alive` | `false` | Serve stale indefinitely when upstream is down (see [Stayin Alive](/docs/configuration/cache-policy/#stayin-alive)) |
+| `stayin_alive` | `false` | Serve stale indefinitely when upstream is down (see [Stayin Alive](/docs/configuration/cache-policy/#stayin-alive)). **Since v0.7.0 a non-fatal validation warning is emitted when a `stayin_alive` route's origin pool has neither `health.passive.consecutive_5xx` nor an active health check** — without an ejection signal the reaper grace gate can never engage and stale serving during an outage is capped at TTL+SWR+SIE instead of indefinitely (surfaced by `bouine serve`, `bouine config validate`, config reload logs, and the `cache-stayinalive-no-health-signal` dashboard insight, #933). |
 | `allow_set_cookie` | `false` | Allow caching responses that carry `Set-Cookie`. Default blocks caching such responses (nginx-style). When `true`, the response is cached but `Set-Cookie` is stripped from the stored copy. See [Set-Cookie caching](/docs/configuration/cache-policy/#set-cookie-caching). |
 | `bypass_on_cookie` | `false` | When `true`, a request carrying any non-empty `Cookie` header never touches the cache on this route: no lookup, no storage, no in-flight sharing — it proxies to origin (`X-Cache: BYPASS`). The Varnish `return (pass)` equivalent for `req.http.Cookie`; designed for personalized SSR routes whose origin renders per-user content from the request cookie (since v0.5.26). The trigger is Cookie-header presence, not a name list. See [Cookie bypass](/docs/configuration/cache-policy/#cookie-bypass-since-v0526). |
 | `bypass_on_cookie_names` | `[]` | Cookie names that route a request carrying any of them entirely around the cache — the same no-lookup/no-storage/no-in-flight contract as `bypass_on_cookie`, scoped to the listed names (since v0.5.27). Requests carrying only unlisted cookies participate in the cache per RFC 9111. Matching is case-insensitive on the cookie-name token only, in every `; `-separated position and on every repeated `Cookie` field line. Capped at 16 names; mutually exclusive with `bypass_on_cookie`. See [Cookie-name bypass](/docs/configuration/cache-policy/#cookie-name-bypass-since-v0527). |
@@ -126,6 +126,32 @@ A route must specify exactly one of `pool` or `static.root`. The former proxies 
 | `refresh_max_rps` | `0` | Caps background refresh fetches per second per route (0 or 1–10000). `0` = no limit. See [Rate limiting](/docs/configuration/cache-policy/#rate-limiting). |
 | `refresh_reactive_first` | `false` | SWR-first mode: new objects rely on stale-while-revalidate instead of proactive refresh. Requires `stale_while_revalidate > 0` and `refresh_min_hits > 0`. See [Reactive-first mode](/docs/configuration/cache-policy/#reactive-first-mode). |
 
+### `routes[].cache.compression`
+
+Opt-in per-route **fill-path edge compression** (since v0.7.0, ADR-0075): on a cacheable miss whose origin response is identity-encoded and eligible, bouine compresses the body (gzip/zstd/br, latency-tuned levels) to the negotiated `Accept-Encoding` bucket and stores that variant. Bodies up to `max_size` are compressed in streaming chunks and stored; the cache-hit path is unchanged (zero allocations). Client-state, authorized, SSE, and disallowed content-type responses are never compressed. Cacheable fills on compression-enabled routes are stamped `Vary: Accept-Encoding` (even when the origin sends no Vary), so each AE bucket gets its own variant and identity clients never receive encoded bytes. See [Fill-path compression](/docs/configuration/cache-policy/#fill-path-compression-since-v0-7-0).
+
+```yaml
+routes:
+  - name: html
+    match: { host: example.com, path_prefix: / }
+    pool: backend
+    cache:
+      compression:
+        enabled: true
+        encodings: [br, zstd, gzip]   # optional; empty = every coding the build supports
+        content_types: ["text/html", "text/*", "application/json"]  # required when enabled
+        min_size: 1KiB                # default 1024 B; smaller bodies proxied as-is
+        max_size: 1MiB                # default and hard cap 1 MiB; larger bodies streamed but never stored
+```
+
+| Field | Default | Description |
+|---|---|---|
+| `compression.enabled` | `false` | Turn fill-path compression on for this route. `compression.enabled: true` combined with `key.verbatim_encoding: true` is rejected by validation. |
+| `compression.encodings` | all supported | Restricts which codings may be produced, e.g. `[zstd, gzip]` when no brotli encoder is deployed. Validated against `{br, zstd, gzip}`. |
+| `compression.content_types` | — (required) | Media-type allow-list matched against the essence (type/subtype, parameters stripped) of the origin `Content-Type`, case-insensitively; a trailing `/*` is a wildcard. Required when `enabled` is true. |
+| `compression.min_size` | `1024` | Minimum identity body size worth compressing; smaller bodies are proxied as-is and never stored compressed. |
+| `compression.max_size` | `1MiB` | Caps the identity body size eligible for compression and storage: larger bodies are still streamed (compressed when eligible) to the filling client but never stored. Hard-capped at 1 MiB by validation so one fill cannot pin unbounded memory. |
+
 ### `routes[].cache.key`
 
 | Field | Default | Description |
@@ -145,7 +171,7 @@ A route must specify exactly one of `pool` or `static.root`. The former proxies 
 
 ### `route_defaults`
 
-Declare per-route blocks once instead of repeating them on every route (since v0.5.27). Values are merged into every route before validation; only the two blocks with defined merge semantics are accepted — any other route field under `route_defaults` is rejected at decode time.
+Declare per-route blocks once instead of repeating them on every route (since v0.5.27). Values are merged into every route before validation; only the blocks with defined merge semantics are accepted — any other route field under `route_defaults` is rejected at decode time.
 
 ```yaml
 route_defaults:
@@ -159,6 +185,7 @@ route_defaults:
 |---|---|
 | `request.forwarded` | A route without its own `forwarded` block inherits the default wholesale; a preset or token list **replaces** the default's flags (only `max_append` falls back); the mapping form **ORs** field-by-field with the default — use the token-list form to drop a single header; `forwarded: false`/`none` opts the route out. Static routes ignore the inherited default (no origin-bound request exists); validation (pool requirement, `header_set` conflict, `max_append` bounds) runs on the resolved value. |
 | `cache.bypass_on_user_agent` | Every pool route without its own list inherits the default wholesale; a route's own list **replaces** it (never a union); an explicit empty list (`bypass_on_user_agent: []`) opts the route out; static routes inherit nothing. An invalid default is reported once at `route_defaults`' own path. |
+| `cache.stayin_alive` | Routes that do not set `stayin_alive` themselves inherit the default (**since v0.7.0**, #934); a route key that is present (true or false) always wins. Presence is tracked through YAML decode, and strict known-fields checking on `routes[*].cache` is preserved. Disabled routes (`cache.enabled: false`) are skipped by the `bypass_on_user_agent` / `key.cookie_values` merges. |
 
 ### `upstream_pools[].connect`
 
@@ -210,6 +237,22 @@ a 5xx burst. Connection errors are never excused by recent successes. Both
 (`bouine config set pool:<name>.health.passive.consecutive_5xx ...` and
 `pool:<name>.health.passive.eject_for ...`; `eject_for` only when the reaper
 started at boot) — see [Hot configuration](#hot-configuration).
+
+**Since v0.7.0** the active-probe and all-ejected paths changed:
+
+- Probes no longer reuse pooled keep-alive connections: each probe sends
+  `Connection: close` and dials fresh, so origins that close idle keep-alives
+  earlier than `health.active.interval` no longer turn probe reuse into a
+  connection reset (#912).
+- Active probe failures are excused while **any** probe succeeded within
+  2× `health.active.interval`, mirroring the passive 5xx success-window
+  gate (#839): against a multi-endpoint target (Kubernetes Service VIP, one
+  random pod per probe connection) a minority of sick pods no longer ejects
+  the whole target after `unhealthy_threshold` (#914).
+- When **every** pool target is ejected, the pool falls back to round-robin
+  over all targets instead of an instant `502 no healthy target`: a truly
+  dead origin still fails the fetch and records passive errors, while a
+  Service VIP keeps routing to its ready pods (#914).
 
 ### `metrics`
 
@@ -284,7 +327,7 @@ Opt-in features that are not yet stable. All fields default to off. See [Experim
 | `h1_fast_path` | n/a (retired v0.6.0) | **Always on since v0.6.0** (ADR-0069): the zero-allocation HTTP/1.1 hit path is built whenever a store exists, with no config gate. The key still parses (strict loader keeps pre-promotion configs loading) but is ignored, and a retirement notice is logged at startup when set — there is no opt-out. Misses and non-GET/HEAD requests fall through to the standard `fasthttp` handler. See [Experimental features](/docs/configuration/experimental/). |
 | `h1_fast_peer_path` | n/a (retired v0.6.0) | **Always on since v0.6.0** in strong-mode clusters: the fast-path miss now always asks the ring owner first, the same owner-first path the slow path has always taken. The key still parses but is ignored; retirement logged at startup. |
 | `h1_reactor` | — (removed v0.6.0) | **Removed in v0.6.0** (ADR-0041 superseded by ADR-0068): configs setting `experimental.h1_reactor` now fail strict parsing with an unknown-field error — remove the key. All fast-path traffic uses the blocking h1parser path. |
-| `config_reload` | `false` | Experimental (since v0.6.0, issue #817): enable `bouine config reload` / `POST /v1/config/reload` to apply a config file to a running daemon without a restart. See [Hot configuration](#hot-configuration). |
+| `config_reload` | `false` | Experimental (since v0.6.0, issue #817): enable `bouine config reload` / `POST /v1/config/reload` to apply a config file to a running daemon without a restart. **Since v0.7.0 (phase 2, #951, ADR-0075)** the route table and upstream pool targets also swap live in one atomic snapshot; in a strong-mode cluster the reload fans out to every live peer (`POST /v1/peer/config/reload`) with a generation counter and the SHA-256 of the resolved config, reporting `applied_all` vs `applied_local_only` and `stale_config` for `${VAR}` divergence, and rejoining peers are caught up on join (`config_gen` status field for a generation-skew alert). Reload now only applies the daemon's **boot config file**: a differing `path` / `--file` is rejected with 400. See [Hot configuration](#hot-configuration) and [Experimental features](/docs/configuration/experimental/). |
 
 ### Top-level fields
 
@@ -436,9 +479,22 @@ Since v0.6.0, two runtime surfaces exist on top of the restart path:
   `experimental.config_reload`) re-parses and validates a config file on a
   running daemon, applies the hot-appliable subset, and reports applied /
   unchanged / `NEEDS RESTART` sections with reasons. A parse or validation
-  failure leaves the running config untouched. Reload is per-node; a disabled
-  daemon answers 503 with the opt-in instructions. Audited via
+  failure leaves the running config untouched. A disabled daemon answers 503
+  with the opt-in instructions. Audited via
   `bouine_config_reloads_total{result}`.
+  **Since v0.7.0 (phase 2)** reload only applies the daemon's boot config
+  file — a differing `path` / `--file` is rejected with 400 — and, with
+  `experimental.config_reload` on, the route table and upstream pool targets
+  swap live in one atomic snapshot. In a strong-mode cluster the reload fans
+  out to every live peer (`POST /v1/peer/config/reload`, admin token) with a
+  generation counter plus the SHA-256 of the resolved config and collects
+  per-peer acks: cache-key-form changes are gated on every live peer acking
+  (`applied_all` vs `applied_local_only`), `${VAR}` divergence between peers
+  is reported as `stale_config`, and rejoining peers are caught up via a push
+  on join. A `config_gen` field in `GET /v1/status` exposes the generation for
+  a generation-skew alert. Non-fatal validation warnings (`Config.Warnings`,
+  e.g. a `stayin_alive` route whose pool has no health signal) are surfaced by
+  the reload logs.
 
 ## Hot configuration
 

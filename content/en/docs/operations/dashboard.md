@@ -105,12 +105,12 @@ The **Recent invalidations** list updates immediately after each successful oper
 
 Rule-based operational insights that flag suboptimal configurations and anomalies across six categories:
 
-- **Cache** — low hit rate, disabled caching on high-traffic routes, no TTL, no SWR, high eviction rate, warm tier near full
+- **Cache** — low hit rate, disabled caching on high-traffic routes, no TTL, no SWR, high eviction rate, warm tier near full, and since v0.7.0 `cache-grace-holds-stale-ejection` / `cache-grace-holds-no-ejection` (reaper grace holds on `stayin_alive` routes — a stale ejection vs a missing health signal, #937)
 - **Anomaly** — bypass floods, p99 latency spikes, revalidation storms, vary explosion
 - **Upstream** — unhealthy targets, high 5xx rate, no health checks, missing ETag or surrogate keys
 - **CDN** — Cloudflare not configured, async latency, purge errors or skips
 - **Cluster** — stale peers, hop limit ineffective, broadcast failures, degraded peer health
-- **Config** — query params not stripped, allow-set-cookie enabled, zero jitter, TLS below 1.2, tracing sampling at zero, storing routes serving cookied traffic without `bypass_on_cookie` (since v0.5.26: `config-cookie-bypass-missing` fires MED when a route stores responses while ≥5% of its measured traffic carries a `Cookie` header and the flag is off — the personalized-SSR leak shape, since an SSR origin that reads the cookie emits `Set-Cookie` once at login, not per render, so the Set-Cookie storage block never fires)
+- **Config** — query params not stripped, allow-set-cookie enabled, zero jitter, TLS below 1.2, tracing sampling at zero, storing routes serving cookied traffic without `bypass_on_cookie` (since v0.5.26: `config-cookie-bypass-missing` fires MED when a route stores responses while ≥5% of its measured traffic carries a `Cookie` header and the flag is off — the personalized-SSR leak shape, since an SSR origin that reads the cookie emits `Set-Cookie` once at login, not per render, so the Set-Cookie storage block never fires), and since v0.7.0 `cache-stayinalive-no-health-signal` when a `stayin_alive` route's pool has neither passive nor active health checks (#933)
 
 Each insight shows a severity badge, the affected route or component, and a recommended action. The page refreshes automatically every 30 seconds.
 

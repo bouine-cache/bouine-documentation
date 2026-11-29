@@ -13,7 +13,7 @@ Indicates how the response was served.
 | `HIT` | Served from cache (fresh) |
 | `MISS` | Fetched from origin and cached |
 | `STALE` | Served from cache (stale, within stale-while-revalidate or stale-if-error window) |
-| `BYPASS` | Cache bypassed (no-store, no-cache, cache disabled for route, or SSE request) |
+| `BYPASS` | Cache bypassed (no-store, no-cache, cache disabled for the route — including pool routes with `cache.enabled: false` since v0.7.0 — or SSE request) |
 | `REVALIDATED` | Conditional request to origin returned 304, served from cache with updated freshness |
 
 ```bash

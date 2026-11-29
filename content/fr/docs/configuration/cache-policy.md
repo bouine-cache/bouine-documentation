@@ -148,12 +148,17 @@ When `stayin_alive: true`:
 - If the upstream returns 2xx, the fresh response replaces the stale one as normal.
 - If there is **no cached entry at all**, bouine cannot help — it returns 502.
 - **Since v0.5.22 the TTL reaper holds expired entries while the route's origin pool has no healthy target** (grace retention): the serve-stale-while-outage promise now survives outages longer than `TTL + stale_while_revalidate + stale_if_error`. When a healthy target returns, the next reaper pass collects expired entries normally. The hold is visible as `bouine_hot_store_reaper_grace_holds_total`; full protection requires passive (`health.passive.consecutive_5xx`) or active health checks on the pool. Related: the cache-path fetch client now records passive health exactly like the proxy path, so pool ejection works on cached routes.
+- **Since v0.7.0, config validation emits a non-fatal warning when a `stayin_alive` route's origin pool has neither `health.passive.consecutive_5xx` nor an active health check** (#933): without an ejection signal the reaper grace gate can never engage, so stale serving during an outage is capped at `TTL+SWR+SIE` instead of indefinitely. The warning is surfaced by `bouine serve`, `bouine config validate`, and config reload logs, and the dashboard raises the matching `cache-stayinalive-no-health-signal` insight. Two related dashboard insights (also since v0.7.0, #937) turn the grace-hold runbook into automatic signals: `cache-grace-holds-stale-ejection` (grace holds while every stayin_alive pool target is healthy — a stale ejection) and `cache-grace-holds-no-ejection` (grace holds with no ejected target — missing health signal, or elapsed `eject_for` while the origin is still down).
+- **Since v0.7.0, `route_defaults.cache.stayin_alive` is a real mergeable default** (#934): routes that do not set `stayin_alive` themselves inherit it; a route key that is present (true or false) always wins.
+- Under hot-tier capacity pressure, SIEVE eviction now prefers non-graced entries over `stayin_alive` ones in hot-only shards (since v0.7.0, #947): graced victims are skipped up to `maxEvictSkips` (4) probes per eviction, then plain SIEVE resumes, so bounded resources still win. Skips are counted in `bouine_hot_store_grace_evict_skips_total`.
 
-A `WARN` log is emitted on every stale-served request while the upstream is unhealthy:
+A log line is emitted on stale-served requests while the upstream is unhealthy — **since v0.7.0 sampled per route** (first event, then 1-in-1024 via a single atomic counter, #935); stale-serve volume remains fully observable through `X-Cache: STALE` access logs and the `cache_result="STALE"` metric:
 
 ```json
 {"level":"WARN","msg":"stayin-alive: upstream 5xx, serving stale indefinitely","status":503,"key":12345}
 ```
+
+**Caveats (documented since v0.7.0, #938):** pool targets boot healthy, so a cold-start window exists before the first ejection can engage the grace gate; and a **soft purge hard-deletes entries with `swr=0`+`sie=0` even on `stayin_alive` routes** — a `refresh` (soft purge) is not the "serve stale during outage" path when both stale windows are zero.
 
 **When to use it**
 
@@ -375,6 +380,65 @@ cache:
 
 `0` (default) means no limit.
 
+## Disabling caching on proxied routes (since v0.7.0)
+
+`cache.enabled: false` is honored on **pool routes too** since v0.7.0
+(ADR-0074) — previously it only disabled caching on static routes. The route
+becomes a **pure reverse proxy**: every safe-method request takes the BYPASS
+path decided once at boot (no store lookup, no store write, no peer RPC, no
+in-flight sharing), answers `X-Cache: BYPASS`, still applies the route's
+policies (header rewrites, `forwarded`, timeouts), and forwards origin
+freshness headers untouched.
+
+```yaml
+routes:
+  - name: pass-through-api
+    match: { path_prefix: /webhooks/ }
+    pool: backend
+    cache:
+      enabled: false    # pure reverse proxy for this route
+```
+
+Storage-side cache knobs set on a disabled route are rejected as dead config
+at validation, and the `route_defaults` merges for `bypass_on_user_agent` /
+`key.cookie_values` skip disabled routes. Defaults are unchanged: `enabled`
+unset or `true` keeps caching on both route kinds.
+
+## Fill-path compression (since v0.7.0)
+
+Opt-in **edge compression on the fill path** (ADR-0075): on a cacheable miss
+whose origin response is identity-encoded and eligible, bouine compresses
+the body (`br`, `zstd`, or `gzip`, latency-tuned levels) to the negotiated
+`Accept-Encoding` bucket and **stores that variant**:
+
+```yaml
+routes:
+  - name: html
+    match: { host: example.com, path_prefix: / }
+    pool: backend
+    cache:
+      compression:
+        enabled: true
+        encodings: [br, zstd, gzip]                        # optional; empty = all supported codings
+        content_types: ["text/html", "text/*", "application/json"]  # required when enabled
+        min_size: 1KiB                                     # default 1024 B
+        max_size: 1MiB                                     # default; hard cap 1 MiB
+```
+
+- Bodies up to `max_size` are compressed in streaming chunks and stored;
+  larger bodies are still streamed (compressed when eligible) to the filling
+  client but never stored. The cache-**hit** path is unchanged
+  (0 allocs/op, existing gate budgets untouched).
+- Never compresses client-state (`Set-Cookie`), authorized, SSE, or
+  disallowed content-type responses.
+- Cacheable fills on compression-enabled routes are stamped
+  **`Vary: Accept-Encoding`** (even when the origin sends no Vary), so each
+  AE bucket gets its own variant and identity clients never receive encoded
+  bytes.
+- `compression.enabled: true` + `key.verbatim_encoding: true` is rejected by
+  validation.
+- Field reference: [`routes[].cache.compression`](/docs/reference/config/#routescachecompression).
+
 ## Write-method invalidation (POST/PUT/DELETE)
 
 Per RFC 9111 section 4.4, bouine invalidates the cache entry for the
@@ -437,6 +501,15 @@ cache:
 5. On error, the refresh is rescheduled with backoff (the object remains
    fresh until its original TTL expires, at which point SWR/miss path
    takes over).
+
+**Since v0.7.0, background refreshes replay the triggering client's `Host`
+header and TLS flag**: the refresh registry previously stored only the
+origin-form URL, so the replayed fetch presented an empty Host and the pool
+dial's absolute-URI rewrite silently bypassed `connect.preserve_host` on
+every background refresh (and advertised `x-forwarded-proto: http` for HTTPS
+clients) — a 2026-11-19 production incident where a Host-sensitive origin
+returned 500s. Default (non-preserve-host) pools keep sending the pool
+target, byte-for-byte what the equivalent foreground fetch sends.
 
 After each refresh completes, bouine evaluates the object's popularity
 using the [popularity gates](#popularity-gates) below. Objects that fall
