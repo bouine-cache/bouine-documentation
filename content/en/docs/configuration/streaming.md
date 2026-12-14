@@ -117,7 +117,30 @@ When a foreground miss cannot acquire an origin-fetch slot (bounded by
 Singleflight followers and inflight-stream followers un-park with the
 leader's shed result, so a shed affects the whole collapsed group
 consistently. The `bouine_fetch_shed_total` counter exposes the shed rate
-for alerting. **Since v0.6.0 the built-in `max_fetch_concurrency` default is
+for alerting.
+
+### Which fetches hold a fetch slot
+
+`max_fetch_concurrency` bounds the **foreground fill** fetches only. Since
+v0.7.6 the other fetch classes never take one:
+
+| Fetch class | Bound |
+|---|---|
+| Buffered miss fill, streaming tee | `max_fetch_concurrency` (per route) |
+| Synchronous revalidation (request path) | The connection that triggered it — `listen.max_connections` |
+| Shed refill (rewarm after a shed miss) | The rewarm pool |
+| Background refresh / revalidation | `refresh_concurrency` and the revalidation pool |
+
+Before v0.7.6 a background refresh, a background revalidation, or a
+synchronous revalidation took a fetch slot whenever one happened to be
+free, and bypassed the semaphore entirely when it was full — so it
+bounded nothing, but it could consume the last free slot and make a
+concurrent miss park for `fetch_wait_timeout` and then shed with 503 even
+though the taking fetch never needed the slot. Budgeting
+`max_fetch_concurrency` therefore does not need to account for refresh or
+revalidation traffic.
+
+**Since v0.6.0 the built-in `max_fetch_concurrency` default is
 256 (previously 32):** a miss holds its fetch-semaphore slot for roughly the
 origin latency, so a route sustains at most `slots / origin-latency` misses
 per second — 32 slots capped at ~640 misses/s against a 50 ms origin and shed

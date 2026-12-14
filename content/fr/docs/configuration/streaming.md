@@ -118,7 +118,31 @@ Quand un miss au premier plan ne peut pas acquérir un slot de fetch origin
 
 Les followers singleflight et des flux en cours se déparquent avec le
 résultat sheddé du leader. Le compteur `bouine_fetch_shed_total` expose le
-taux de shedding pour l'alerting. **Depuis v0.6.0, le défaut intégré de
+taux de shedding pour l'alerting.
+
+### Quels fetchs occupent un slot
+
+`max_fetch_concurrency` ne borne que les fetchs de **remplissage au
+premier plan**. Depuis v0.7.6 les autres classes de fetch n'en prennent
+jamais :
+
+| Classe de fetch | Borne |
+|---|---|
+| Miss fill bufferisé, tee de streaming | `max_fetch_concurrency` (par route) |
+| Revalidation synchrone (chemin de requête) | La connexion qui l'a déclenchée — `listen.max_connections` |
+| Refill après shed (rewarm d'un miss sheddé) | Le pool de rewarm |
+| Refresh / revalidation en arrière-plan | `refresh_concurrency` et le pool de revalidation |
+
+Avant v0.7.6, un refresh en arrière-plan, une revalidation en
+arrière-plan ou une revalidation synchrone prenait un slot de fetch dès
+qu'un était libre, et contournait carrément le sémaphore quand il était
+plein — donc il ne bornait rien, mais il pouvait consommer le dernier slot
+libre et faire patienter un miss concurrent pendant `fetch_wait_timeout`
+avant un 503, alors que le fetch preneur n'avait pas besoin du slot. Le
+dimensionnement de `max_fetch_concurrency` n'a donc pas à tenir compte du
+trafic de refresh ou de revalidation.
+
+**Depuis v0.6.0, le défaut intégré de
 `max_fetch_concurrency` est 256 (précédemment 32)** : un miss occupe son
 slot de sémaphore de fetch pendant environ la latence de l'origine, donc une
 route soutient au plus `slots / latence-origine` miss/s — 32 slots plafonnaient

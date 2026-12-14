@@ -15,6 +15,7 @@ description: "Troubleshoot common bouine production issues: cache misses, cluste
 | Status 0 responses / FD exhaustion | **High** | [FD exhaustion](#fd-exhaustion-and-status-0-errors) |
 | `X-Cache` always MISS | **Medium** | [Cache misses](#x-cache-is-always-miss) |
 | Stale reads on one node | **Medium** | [Stale reads](#stale-reads) |
+| Large objects re-fetched from origin on the owner | **Medium** | [Large objects](#large-objects-are-re-fetched-from-origin-on-the-owner) |
 | Low hit rate in eventual mode | **Low** | [Low hit rate](#low-hit-rate-in-eventual-mode) |
 | Docker build slow on Apple Silicon | **Low** | [Docker build](#docker-build-is-slow-on-apple-silicon) |
 
@@ -184,6 +185,12 @@ kubectl logs statefulset/bouine -n bouine | grep cache_status
 ## Stale reads
 
 - **In `eventual` mode**: expected during gossip convergence (1–5 s). If persistent, check `bouine_cluster_invalidations_gossip_total` — if flat, the gossip link is broken. Restart the node.
+
+---
+
+## Large objects are re-fetched from origin on the owner
+
+Objects above the 64 MiB cluster wire ceiling are stored on the node that fetched them but never delivered to the key's owner, so in `strong` mode the owner goes to origin on every request for them. Since v0.7.6 the skip is visible: `bouine_peer_put_oversize_total` counts it and the log carries a warning with the object size and the ceiling. Fix the sizing rather than the wire: set `routes[].cache.max_object_size` at or below 64 MiB so such objects are not stored at all.
 
 ---
 

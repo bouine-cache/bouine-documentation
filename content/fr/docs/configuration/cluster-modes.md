@@ -158,6 +158,14 @@ scale-down, and miss storms:
   strong mode a non-owner serving the owner's stale copy now starts the
   background revalidation itself and forwards the fresh object to the owner,
   so the object no longer stays stale for the whole SWR window.
+- **Large writes reach the owner (since v0.7.6).** The write-to-owner RPC
+  rides the admin server, whose `admin.max_body_bytes` cap (default 1 MiB)
+  used to 413 every larger put — the non-owner's fetch of a large object
+  was never delivered, and the owner went to origin on every request.
+  `/v1/peer/put` is now exempt from the admin cap and bounded by the
+  64 MiB cluster wire ceiling; an object too large for the wire is skipped
+  before any side effect and counted in `bouine_peer_put_oversize_total`,
+  with a warning log carrying the object size and the ceiling.
 
 ---
 
