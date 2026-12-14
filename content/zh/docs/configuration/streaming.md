@@ -99,7 +99,28 @@ routes:
 2. 客户端收到 **503 + `Retry-After: 1`**——与源站故障的 502 映射不同。
 
 Singleflight 跟随者与进行中流的跟随者以 leader 的卸载结果一并解除
-阻塞。`bouine_fetch_shed_total` 计数器暴露卸载率用于告警。**自 v0.6.0 起，`max_fetch_concurrency` 的内置默认值改为 256（之前为 32）**：一次 miss 会占用 fetch 信号量槽位约一个源站延迟，因此一条路由每秒最多承受 `slots / 源站延迟` 次 miss——32 个槽位在 50 ms 源站下上限约 640 miss/s，超出部分约 75% 被卸载；而 256 个槽位在相同延迟下可承受约 5 100 miss/s。请将 `slots × 2 × max_response_bytes` 控制在 `GOMEMLIMIT` 的约三分之二以内（小型 pod）。
+阻塞。`bouine_fetch_shed_total` 计数器暴露卸载率用于告警。
+
+### 哪些 fetch 占用槽位
+
+`max_fetch_concurrency` 只限制**前台填充** fetch。自 v0.7.6 起，其他类别
+的 fetch 不再占用槽位：
+
+| Fetch 类别 | 限制来源 |
+|---|---|
+| 缓冲式 miss fill、流式 tee | `max_fetch_concurrency`（按路由） |
+| 同步 revalidation（请求路径） | 触发它的连接——`listen.max_connections` |
+| 卸载后的 refill（被卸载 miss 的 rewarm） | rewarm 池 |
+| 后台 refresh / revalidation | `refresh_concurrency` 与 revalidation 池 |
+
+在 v0.7.6 之前，后台 refresh、后台 revalidation 或同步 revalidation 会在
+有空闲槽位时占用一个 fetch 槽位，并在池满时直接绕过信号量——因此它什么
+也没限制住，却可能占走最后一个空闲槽位，使并发的 miss 在
+`fetch_wait_timeout` 内排队等待，随后以 503 卸载，而占用槽位的那个 fetch
+根本不需要该槽位。因此为 `max_fetch_concurrency` 做容量规划时无需计入
+refresh 或 revalidation 流量。
+
+**自 v0.6.0 起，`max_fetch_concurrency` 的内置默认值改为 256（之前为 32）**：一次 miss 会占用 fetch 信号量槽位约一个源站延迟，因此一条路由每秒最多承受 `slots / 源站延迟` 次 miss——32 个槽位在 50 ms 源站下上限约 640 miss/s，超出部分约 75% 被卸载；而 256 个槽位在相同延迟下可承受约 5 100 miss/s。请将 `slots × 2 × max_response_bytes` 控制在 `GOMEMLIMIT` 的约三分之二以内（小型 pod）。
 
 ```yaml
 routes:
