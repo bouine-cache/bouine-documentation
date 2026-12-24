@@ -219,3 +219,10 @@ bouine config set cluster.ban_ttl 45m --dry-run
 bouine config diff
 bouine config reload --file /etc/bouine/config.yaml
 ```
+
+Depuis v0.8.0, `bouine config set` et `bouine config reload` refusent les
+écritures en clair vers des remotes non loopback sauf si le remote nommé
+définit `allow-insecure: true`. Cela inclut `config set --dry-run`, qui
+envoie le jeton d'administration. Un serveur nommé avec `--server` ou
+`BOUINE_SERVER` ne peut pas donner cet opt-in : utilisez `https://` ou un
+remote `kube://`.

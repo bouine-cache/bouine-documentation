@@ -183,12 +183,20 @@ remotes:
   are mutually exclusive; without any of them the file's `current-remote` is
   used when set. `--token`/`$BOUINE_TOKEN` cannot be combined with remotes —
   named remotes always use their own `token-env`/`token-file` credential.
+- Since v0.8.0, the single-server admin commands (`status`, admin-plane
+  `config`, `keys`, `explain`, and `cluster peers`) also honor `--remote`
+  and `--selector`. They talk to one server, so a selector must match
+  exactly one remote; `--server` cannot be combined with either flag.
 - `kube://<namespace>/<service>:<port>` remotes reach the admin API through
   the Kubernetes API-server `services/proxy` subresource (ADR-0077) instead
   of `kubectl port-forward` — handy from inside the cluster or with
   in-cluster credentials; the daemon strips one leading `/proxy` path
   segment on the admin listener. Plaintext write remotes to non-loopback
-  hosts are refused unless `allow-insecure: true`.
+  hosts are refused unless `allow-insecure: true`; since v0.8.0 this
+  guard also covers `config set` (including `--dry-run`) and
+  `config reload`. A server named with `--server` or `BOUINE_SERVER`
+  cannot opt in—use `https://` or a `kube://` remote, or a named remote
+  with the explicit opt-in.
 - Manage the file with:
 
 ```bash
@@ -257,6 +265,9 @@ is on:
 bouine refresh --surrogate-key product-456
 # API: POST /v1/refresh {"surrogate_key":"product-456"} → {"status":"refreshed","count":N}
 ```
+
+Since v0.8.0, a URL and `--surrogate-key` are mutually exclusive; passing
+both is an error.
 
 `count` is the number of locally stored keys actually soft-purged (a lower
 bound when the per-call cap binds). Like `purge`, `refresh` accepts
@@ -331,8 +342,12 @@ bouine cluster peers --server 127.0.0.1:9000
 
 ## version
 
-Prints the bouine version, commit, and build date.
+Prints the bouine version, commit, and build date. Since v0.8.0,
+`--format json` prints one JSON document: the CLI version is under `cli`;
+when a remote is selected, `daemons` contains each daemon's version, node,
+and peer versions, with differing peers marked `mismatch`.
 
 ```bash
 bouine version
+bouine version --format json
 ```

@@ -167,6 +167,13 @@ routes:
 | `strip_empty_params` | `false` | Remove query params with empty values (`?foo=&bar=1` → `?bar=1`). Does not apply to params in `keep_query_params`. |
 | `dedup_query_params` | `false` | Keep only the first value for duplicate query params (`?a=2&a=1` → `?a=2`). Values are not sorted. |
 
+> **Since v0.8.0**, `strip_empty_params` and `dedup_query_params` compose
+> in that order on every key builder: empty values are removed first, then
+> the first surviving value is kept. Routes using both can see a one-time
+> cache-key change (and miss/hit-ratio churn) for queries whose first
+> occurrence of a name has an empty value, such as `?a=&a=1` (now keyed as
+> `a=1`).
+
 > **`canonicalize_path` was removed in v0.5.19.** The knob was parsed and documented but its listener-level wiring never landed, so it had no effect; configs setting it now fail at load time with the strict loader. Remove the key from your config when upgrading.
 
 ### `route_defaults`
@@ -325,8 +332,8 @@ Opt-in features that are not yet stable. All fields default to off. See [Experim
 
 | Field | Default | Description |
 |---|---|---|
-| `h1_fast_path` | n/a (retired v0.6.0) | **Always on since v0.6.0** (ADR-0069): the zero-allocation HTTP/1.1 hit path is built whenever a store exists, with no config gate. The key still parses (strict loader keeps pre-promotion configs loading) but is ignored, and a retirement notice is logged at startup when set — there is no opt-out. Misses and non-GET/HEAD requests fall through to the standard `fasthttp` handler. See [Experimental features](/docs/configuration/experimental/). |
-| `h1_fast_peer_path` | n/a (retired v0.6.0) | **Always on since v0.6.0** in strong-mode clusters: the fast-path miss now always asks the ring owner first, the same owner-first path the slow path has always taken. The key still parses but is ignored; retirement logged at startup. |
+| `h1_fast_path` | — (removed v0.8.0) | **Removed in v0.8.0** (ADR-0069): the zero-allocation HTTP/1.1 hit path has been built whenever a store exists since v0.6.0, with no config gate. Configs setting `experimental.h1_fast_path` now fail strict parsing with an unknown-field error; remove the key. Misses and non-GET/HEAD requests fall through to the standard `fasthttp` handler. See [Experimental features](/docs/configuration/experimental/). |
+| `h1_fast_peer_path` | — (removed v0.8.0) | **Removed in v0.8.0**: the fast-path miss always asks the ring owner first, the same owner-first path the slow path has always taken. Configs setting `experimental.h1_fast_peer_path` now fail strict parsing with an unknown-field error; remove the key. |
 | `h1_reactor` | — (removed v0.6.0) | **Removed in v0.6.0** (ADR-0041 superseded by ADR-0068): configs setting `experimental.h1_reactor` now fail strict parsing with an unknown-field error — remove the key. All fast-path traffic uses the blocking h1parser path. |
 | `config_reload` | `false` | Experimental (since v0.6.0, issue #817): enable `bouine config reload` / `POST /v1/config/reload` to apply a config file to a running daemon without a restart. **Since v0.7.0 (phase 2, #951, ADR-0075)** the route table and upstream pool targets also swap live in one atomic snapshot; in a strong-mode cluster the reload fans out to every live peer (`POST /v1/peer/config/reload`) with a generation counter and the SHA-256 of the resolved config, reporting `applied_all` vs `applied_local_only` and `stale_config` for `${VAR}` divergence, and rejoining peers are caught up on join (`config_gen` status field for a generation-skew alert). Reload now only applies the daemon's **boot config file**: a differing `path` / `--file` is rejected with 400. See [Hot configuration](#hot-configuration) and [Experimental features](/docs/configuration/experimental/). |
 
@@ -510,6 +517,12 @@ bouine config diff                         # knobs a restart would lose (runtime
 bouine config diff a.yaml b.yaml           # preview a deploy: diff two effective configs
 bouine config reload --file /etc/bouine/config.yaml   # experimental: apply a file, reports NEEDS RESTART
 ```
+
+Since v0.8.0, `bouine config set` and `bouine config reload` refuse
+plaintext writes to non-loopback remotes unless the named remote sets
+`allow-insecure: true`. This includes `config set --dry-run`, which sends
+the admin token. A server named with `--server` or `BOUINE_SERVER` cannot
+opt in; use `https://` or a `kube://` remote instead.
 
 Runtime overrides are deliberately ephemeral (pods are cattle, no sidecar
 state) and lost at restart — drift is visible, never silent. Unknown and

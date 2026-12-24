@@ -23,17 +23,18 @@ experimental:
 ---|---|---|
 | `config_reload` | `false` | Enable `bouine config reload` / `POST /v1/config/reload` to apply a config file to a running daemon without a restart (since v0.6.0, issue #817; phase 1 since v0.6.0, **phase 2 since v0.7.0** — live route table + pool target swap with cluster fan-out, #951, ADR-0075). See [Config reload](#config-reload-experimental) below and [Hot configuration](../reference/config/#hot-configuration). |
 
-## Retired keys (accepted but ignored, since v0.6.0)
+## Removed H1 fast-path keys
 
-Three keys that gated the H1 fast path are **retired in v0.6.0** (ADR-0069).
-They still parse — any combination loads, so pre-promotion configs keep
-working — but they are ignored and a retirement notice is logged at startup
-when set. There is no opt-out.
+The H1 fast path became the default in v0.6.0 (ADR-0069). `h1_reactor`
+was removed in v0.6.0; `h1_fast_path` and `h1_fast_peer_path` were first
+accepted but ignored. **Since v0.8.0, all three keys are rejected**: configs
+setting any of them fail strict parsing with an unknown-field error.
+Remove the keys when upgrading.
 
 | Field | Status | Description |
 ---|---|---|
-| `h1_fast_path` | always on since v0.6.0 | The zero-allocation HTTP/1.1 hit path (`internal/server/h1parser`) is now built whenever a store exists, with no config gate. |
-| `h1_fast_peer_path` | always on since v0.6.0 | The fast-path peer branch is wired on every strong-mode cluster — the same owner-first miss path the slow path has always taken, closing a consistency gap where identical traffic took different miss paths depending on the parser. |
+| `h1_fast_path` | **removed** in v0.8.0 | The zero-allocation HTTP/1.1 hit path (`internal/server/h1parser`) has been built whenever a store exists since v0.6.0, with no config gate. Delete `experimental.h1_fast_path` from older configs. |
+| `h1_fast_peer_path` | **removed** in v0.8.0 | The fast-path peer branch is wired on every strong-mode cluster — the same owner-first miss path the slow path has always taken, closing a consistency gap where identical traffic took different miss paths depending on the parser. Delete `experimental.h1_fast_peer_path` from older configs. |
 | `h1_reactor` | **removed** in v0.6.0 | The single-goroutine epoll event loop (ADR-0041) is deleted; configs setting it now fail strict parsing with an unknown-field error. Remove the key. All fast-path traffic uses the blocking h1parser path (one goroutine per connection). |
 
 ## H1 fast path (now the default path)
