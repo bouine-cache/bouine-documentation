@@ -18,7 +18,7 @@ description: "Carte des packages bouine orientée contributeur, couches, bonnes 
 | `internal/observability` | L7 | Métriques, journaux, journal d'accès |
 
 | `pkg/api` | public | Wire types partagés par le SDK et l'admin |
-| `pkg/bouineapi` | public | SDK Go |
+| `pkg/client` | public | SDK Go |
 
 ## Bonnes premières tâches
 

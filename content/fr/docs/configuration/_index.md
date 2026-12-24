@@ -47,7 +47,7 @@ routes:
 ## Nouveautés v0.6
 
 - **`listen.max_connections`** — plafond par défaut relevé de 4096 à **65536** (v0.6.0) ; les refus à l'accept sont comptés par `bouine_conn_rejections_total`.
-- **Chemin rapide H1 toujours actif** (v0.6.0, ADR-0069) : `experimental.h1_fast_path` et `h1_fast_peer_path` sont retirés (clés ignorées, avis au démarrage), `experimental.h1_reactor` est **supprimé** (erreur de parsing stricte — retirez la clé).
+- **Chemin rapide H1 toujours actif** (v0.6.0, ADR-0069) : `experimental.h1_fast_path` et `h1_fast_peer_path` sont ignorés depuis v0.6.0 puis **supprimés en v0.8.0** (erreur de parsing strict — retirez les clés) ; `experimental.h1_reactor` est **supprimé depuis v0.6.0** (même erreur — retirez la clé).
 - **`routes[].cache.max_fetch_concurrency`** — défaut intégré relevé de 32 à **256** (v0.6.0).
 - **`cluster.peer_fetch_concurrency`** — défaut relevé de 16 à **64** (v0.6.0).
 - **`health.passive`** — `eject_for` non défini = fenêtre de restauration intégrée de 30 s (v0.6.1) ; les 5xx ne comptent vers l'éjection qu'après une fenêtre de succès de 5 s (v0.6.0) ; `consecutive_5xx` et `eject_for` modifiables à chaud par pool (v0.6.0).

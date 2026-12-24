@@ -4,14 +4,19 @@ weight: 94
 description: "Use the bouine Go SDK to manage cache invalidation, check health, and inspect cluster peers programmatically."
 ---
 
-The bouine Go SDK (`pkg/bouineapi`) provides typed methods for every
+The bouine Go SDK (`pkg/client`) provides typed methods for every
 admin API endpoint. It shares wire types with the Cobra CLI and the
 admin server, so there is no drift between the SDK and the API.
+
+> **Breaking change in v0.8.0:** the SDK moved from `pkg/bouineapi` to
+> `pkg/client`. Update imports and qualifiers (`bouineapi.Client` →
+> `client.Client`, `bouineapi.New` → `client.New`); method signatures are
+> unchanged. SDK errors now begin with `client:` instead of `bouineapi:`.
 
 ## Installation
 
 ```bash
-go get github.com/bouine-cache/bouine/pkg/bouineapi@latest
+go get github.com/bouine-cache/bouine/pkg/client@latest
 ```
 
 ## Quick start
@@ -25,11 +30,11 @@ import (
     "log"
 
     "github.com/bouine-cache/bouine/pkg/api"
-    "github.com/bouine-cache/bouine/pkg/bouineapi"
+    "github.com/bouine-cache/bouine/pkg/client"
 )
 
 func main() {
-    c := bouineapi.New("http://127.0.0.1:9000").WithToken("your-token")
+    c := client.New("http://127.0.0.1:9000").WithToken("your-token")
     ctx := context.Background()
 
     // Health check
@@ -130,7 +135,7 @@ err := c.AuthCheck(ctx)
 ### Bearer token
 
 ```go
-c := bouineapi.New("http://127.0.0.1:9000").WithToken("your-token")
+c := client.New("http://127.0.0.1:9000").WithToken("your-token")
 ```
 
 `WithToken` returns a copy of the client with the token set. The
@@ -139,7 +144,7 @@ original is not mutated.
 ### Custom HTTP client
 
 ```go
-c := &bouineapi.Client{
+c := &client.Client{
     BaseURL:    "http://127.0.0.1:9000",
     Token:      "your-token",
     HTTPClient: &http.Client{Timeout: 30 * time.Second},
@@ -154,7 +159,7 @@ Non-2xx responses return an error containing the HTTP method, path,
 status code, and a sanitized body:
 
 ```
-bouineapi: POST /v1/purge: status 401: unauthorized
+client: POST /v1/purge: status 401: unauthorized
 ```
 
 - Error bodies are capped at 4 KiB to prevent memory exhaustion.

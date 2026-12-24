@@ -18,7 +18,7 @@ description: "Contributor-oriented map of bouine packages, layers, good first ta
 | `internal/observability` | L7 | Metrics, logs, access log |
 
 | `pkg/api` | public | Wire types shared by SDK and admin |
-| `pkg/bouineapi` | public | Go SDK |
+| `pkg/client` | public | Go SDK |
 
 ## Good first tasks
 

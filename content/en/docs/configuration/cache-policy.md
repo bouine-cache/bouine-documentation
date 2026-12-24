@@ -890,6 +890,12 @@ cache:
     dedup_query_params: true
 ```
 
+> **Since v0.8.0**, combining `strip_empty_params` with
+> `dedup_query_params` strips empty values first and then keeps the first
+> surviving value on every key builder. Affected routes see a one-time
+> cache-key change: for example, `?a=&a=1` is now keyed as `a=1`, so expect
+> temporary cache miss/hit-ratio churn after upgrading.
+
 ### Canonicalise path
 
 > **Removed in v0.5.19.** `cache.key.canonicalize_path` was parsed,
