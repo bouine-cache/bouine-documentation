@@ -45,6 +45,13 @@ varying TTLs, conditional requests (ETag revalidation), and `Vary` headers.
 
 ## Results
 
+### v0.9.0 vs v0.8.1 release A/B (5000 RPS, single node, hot-only 512 MiB)
+
+Ten interleaved 5-minute arms at 5,000 req/s on a Cloudflare-shaped traffic profile
+(medians of five arms per version). Overall p50: v0.9.0 505 µs vs v0.8.1 534 µs (**−5.4%**);
+deep miss −15.0%, short-lived miss −11.3%, revalidation −11.6%, hit −1.9%.
+For the same load, v0.9.0 uses 5–10% less CPU at a flat memory peak.
+
 ### Scenario 3.2 — Hit-Only (3000 RPS, 100% cache hits)
 
 Pure cache-hit performance. Every request finds a fresh cached response.

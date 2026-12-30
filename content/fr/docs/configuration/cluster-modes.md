@@ -42,7 +42,13 @@ cluster:
   peer_max_idle_conn_duration: 120s # MUST stay below admin.idle_timeout (default 300s)
   peer_fetch_concurrency: 64        # concurrent peer-fetch/put RPCs per node (1–128; default 64 since v0.6.0)
   peer_tcp_fast_open: true          # outbound TFO on peer dials (opt-in, Linux only, since v0.5.29)
-  ban_ttl: 24h                      # how long invalidation bans stay active (≥ 1s when set)
+  ban_ttl: 24h
+```
+
+> **Depuis v0.9.0**, les options réservées au mode strong (`cluster.hop_limit`,
+> `cluster.peer_fetch_concurrency`, etc.) définies en mode eventual ou single-node
+> produisent des avertissements de config non fatals (`Config.Warnings`) au démarrage
+> et au rechargement, plus des insights dashboard correspondants.                      # how long invalidation bans stay active (≥ 1s when set)
 ```
 
 The `peer_max_idle_conn_duration` ↔ `admin.idle_timeout` ordering matters:

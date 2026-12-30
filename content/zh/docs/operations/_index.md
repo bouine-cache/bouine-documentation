@@ -11,5 +11,5 @@ description: "运维 bouine 的运行手册：生命周期、认证、缓存失�
 - [可观测性指南](observability/) — 为 bouine 部署完整的 Prometheus/Loki/Tempo/Grafana Alloy 栈。
 - [仪表板](dashboard/) — 内置运维仪表板：实时指标、路由性能、集群健康和一键失效。
 - [Kubernetes 运维](kubernetes/) — 扩缩容、滚动更新和集群健康。
-- [Cloudflare CDN 传播](cloudflare/) — 将invalidation 操作转发到 Cloudflare 边缘缓存。
+- [CDN propagation (Cloudflare & Fastly)](cloudflare/) — forward invalidations to Cloudflare or Fastly edge caches.
 - [故障排查](troubleshooting/) — 常见生产问题和运行手册快速参考。

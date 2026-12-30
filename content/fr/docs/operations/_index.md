@@ -11,5 +11,5 @@ description: "Runbook pour exploiter bouine : cycle de vie, authentification, in
 - [Guide d'observabilité](observability/) — déployer une stack complète Prometheus/Loki/Tempo/Grafana Alloy pour bouine.
 - [Tableau de bord](dashboard/) — dashboard opérateur intégré : métriques en temps réel, performances des routes, santé du cluster et invalidation en un clic.
 - [Opérations Kubernetes](kubernetes/) — mise à l'échelle, rolling updates et santé du cluster.
-- [Propagation Cloudflare CDN](cloudflare/) — transférer les invalidations vers le edge cache de Cloudflare.
+- [Propagation CDN (Cloudflare & Fastly)](cloudflare/) — transférer les invalidations vers les edge caches de Cloudflare ou Fastly.
 - [Dépannage](troubleshooting/) — problèmes de production courants et référence rapide du runbook.

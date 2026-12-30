@@ -1,0 +1,6 @@
+baseURL = 'https://bouine.org/v0.8/'
+
+[params.doks]
+  docsVersioning = true
+  docsVersion = "0.8"
+  docsLatestVersion = "0.9"

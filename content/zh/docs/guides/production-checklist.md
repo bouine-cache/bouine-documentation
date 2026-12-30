@@ -51,7 +51,7 @@ are grouped by area. Skip items that don't apply to your deployment.
 - [ ] Active health checks enabled per pool
 - [ ] Passive health checks enabled (`consecutive_5xx`, `eject_for`)
 - [ ] Upstream connection timeout and response header timeout configured
-- [ ] `max_connections` set per pool to prevent FD exhaustion
+- [ ] `connect.max_concurrent_fetches` set per pool to bound concurrent origin fetches (renamed from `max_connections` in v0.9.0, default 256)
 - [ ] `listen.max_connections` set to bound total data-plane connections (default 65536 since v0.6.0; 0 disables the cap; refusals counted by `bouine_conn_rejections_total`)
 - [ ] `listen.idle_timeout` tuned against front-end/LB idle timeouts (front-end must close idle connections first)
 - [ ] `connect.max_idle_conn_duration` kept below any LB idle timeout between bouine and the origin (AWS NLB: 350s)

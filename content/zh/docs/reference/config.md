@@ -1,7 +1,7 @@
 ---
 title: "YAML 配置参考"
 weight: 95
-description: "bouine YAML 配置文件的详细字段参考：listen、storage、cluster、routes、upstream pool、metrics、admin、tracing、cloudflare、experimental。"
+description: "bouine YAML 配置文件的详细字段参考：listen、storage、cluster、routes、upstream pool、metrics、admin、tracing、cloudflare、fastly、experimental。"
 ---
 
 ## Field reference
@@ -111,10 +111,10 @@ A route must specify exactly one of `pool` or `static.root`. The former proxies 
 | `bypass_on_user_agent` | `[]` | User-Agent `*`-glob patterns that route matching requests entirely around the cache — no lookup, no storage, no in-flight sharing; the request proxies to origin with `X-Cache: BYPASS` (since v0.5.27). Patterns match the full UA string case-insensitively; `*` matches any run of bytes including `/`; an exact pattern matches the whole string (`*Bot*` for substring semantics). Capped at 16 entries / 256 B each. Declare once via `route_defaults.cache.bypass_on_user_agent`. See [User-Agent bypass](/docs/configuration/cache-policy/#user-agent-bypass-since-v0527). |
 | `max_object_size` | `0` | Skip caching responses whose body exceeds this size (e.g. `1MiB`). The response is still proxied. `0` = no limit. |
 | `max_response_bytes` | `64MiB` | Hard cap on bytes buffered per origin fetch. Aborts the fetch (502) when exceeded. Different from `max_object_size` which controls caching eligibility. Default derives from GOMEMLIMIT (7%) or a built-in 64 MiB floor. |
-| `max_fetch_concurrency` | `256` (since v0.6.0, previously 32) | Max concurrent **foreground fill** origin fetches per route (collapsed via singleflight): the buffered miss fill and the streaming tee. Excess requests wait up to `fetch_wait_timeout` for a slot, then shed. Since v0.7.6 no other fetch class takes a slot — synchronous revalidation is bounded by the connection cap, shed refills by the rewarm pool, and background refresh/revalidation by `refresh_concurrency` and the revalidation pool. A miss holds its slot for roughly the origin latency, so a route sustains at most `slots / origin-latency` misses per second — 32 slots capped at ~640 misses/s against a 50 ms origin and shed 75% of misses above that; the 256 default sustains ~5 100 misses/s at the same latency. Size `slots × 2 × max_response_bytes` within about two thirds of `GOMEMLIMIT` on small pods. |
+| `max_fetch_concurrency` | — (removed v0.9.0) | **Removed in v0.9.0**: origin-fetch admission control is now a single pool-level semaphore sized by `connect.max_concurrent_fetches` (default 256), shared by every route on that pool. Configs setting `routes[].cache.max_fetch_concurrency` now fail strict parsing with an unknown-field error; remove the key. |
 | `max_variants` | `1024` (built-in) | Cap on distinct Vary variants stored per primary cache key on this route (since v0.5.25). Unset/`0` applies the built-in default; negative values are rejected; the cap cannot be disabled. When hit, further variant storage is skipped and `vary_cap_hits_total` increments — requests keep being proxied. See [Variant caps](/docs/configuration/cache-policy/#variant-caps-and-content-negotiation-bucketing). |
 | `fetch_timeout` | inherits `connect.response_header_timeout` (30s) | The authoritative per-route origin timeout (header + body), starting once a fetch slot is acquired (semantics since v0.5.11); the unslotted fetches (background refresh/revalidation since v0.7.6) start the clock when the fetch starts. When unset, the route inherits the pool's `connect.response_header_timeout`; when set, the value is enforced verbatim in either direction — a route may exceed the pool-wide knob to give a slow endpoint more time without raising the wait for every other route. Must stay below the 5-minute data-plane safety-net write timeout. |
-| `fetch_wait_timeout` | `100ms` | How long a foreground miss waits for an origin-fetch slot (bounded by `max_fetch_concurrency`) before shedding: stale object served if one is in scope, otherwise 503 + `Retry-After: 1`. Only foreground fill fetches queue here (see `max_fetch_concurrency`). Validated range: 0–1s. Independent of `fetch_timeout`. See [Streaming and live responses](/docs/configuration/streaming/). |
+| `fetch_wait_timeout` | `100ms` | How long a foreground miss waits for an origin-fetch slot (bounded by the pool-level `connect.max_concurrent_fetches` since v0.9.0) before shedding: stale object served if one is in scope, otherwise 503 + `Retry-After: 1`. Only foreground fill fetches queue here. Validated range: 0–1s. Independent of `fetch_timeout`. See [Streaming and live responses](/docs/configuration/streaming/). |
 | `max_streaming_buffer_bytes` | auto (GOMEMLIMIT × 7%, floor 64MiB) | Total bytes held in live streaming tee buffers across concurrent miss-fetches on this route. When exceeded, new cacheable misses fall back to synchronous buffering instead of streaming. |
 | `refresh_before_expiry` | `false` | Enable proactive background conditional revalidation before TTL expiry. See [Refresh before expiry](/docs/configuration/cache-policy/#refresh-before-expiry). |
 | `refresh_margin_percent` | `10` | Percentage of TTL before expiry at which the background refresh fires (1–50). E.g. `20` fires at 80% of TTL. |
@@ -202,7 +202,7 @@ All fields are optional; a zero/empty value applies the built-in default, so exi
 |---|---|---|
 | `timeout` | `10s` | TCP dial timeout |
 | `keep_alive` | `30s` | TCP keep-alive probe interval on origin connections |
-| `max_connections` | `64` | Max concurrent connections per origin host (fasthttp `MaxConnsPerHost`). Per host, not per pool: a pool with N targets gets N × `max_connections`. Bounds FD consumption under slow origins. |
+| `max_concurrent_fetches` | `256` | Max concurrent origin fetches across the whole pool, enforced by a single pool-level semaphore (since v0.9.0, replacing the per-route `routes[].cache.max_fetch_concurrency` and the old `connect.max_connections`). Excess requests wait up to the route's `fetch_wait_timeout` for a slot, then shed. The fasthttp client's `MaxConnsPerHost` is unlimited. Bounds memory and origin concurrency. |
 | `max_idle_conn_duration` | `90s` | How long an idle pooled origin connection is kept before closing. Keep this **below** any LB idle timeout between bouine and the origin (e.g. AWS NLB 350s) so bouine closes idle connections first. |
 | `response_header_timeout` | `30s` | Max time to wait for response headers from upstream. Zero applies a 30s built-in default. Primary defence against slow-origin resource exhaustion — and, since v0.5.11, the default origin timeout (header + body) for every route on the pool that does not set its own `cache.fetch_timeout`. Since v0.5.29 a fetch that times out (dial, response-header, or per-route deadline) surfaces to clients as `504 Gateway Timeout`, not `502` — every other upstream failure keeps `502`. |
 | `hedge_timeout` | `0` (disabled) | Hedged fetch (since v0.5.19): fire a duplicate request to the same pool when the primary does not respond within this duration; the first response wins. Only applies to idempotent methods (GET, HEAD, OPTIONS). Zero disables hedging. See [Hedged fetch](#hedged-fetch). |
@@ -325,6 +325,24 @@ Optional Cloudflare Cache API propagation. See [Cloudflare CDN propagation](/doc
 | `propagate.purge` | `true` | Forward `POST /v1/purge` to CF `PurgeSingleFile` |
 | `propagate.ban` | `true` | Forward `POST /v1/ban` to CF (tags / prefixes / hostnames) |
 | `propagate.refresh` | `true` | Forward `POST /v1/refresh` to CF `PurgeSingleFile` |
+
+### `fastly`
+
+Optional Fastly CDN propagation (since v0.9.0). See [CDN propagation](/docs/operations/cloudflare/) for the unified `/v1/cdn/status` and `/v1/cdn/propagate` endpoints that cover every configured CDN.
+
+| Field | Default | Description |
+|---|---|---|
+| `service_id` | `""` | Fastly service identifier (non-secret) |
+| `api_token` | `""` | Fastly API token with purge permissions. Prefer `FASTLY_API_TOKEN` env var. |
+| `async` | `true` | Return immediately; Fastly call runs in background goroutine |
+| `timeout` | `10s` | Per-call timeout for Fastly API requests |
+| `batch.max_pending` | `10000` | Max items held in a batch; items past this are refused and counted `batch_full` (since v0.9.0) |
+| `propagate.purge` | `true` | Forward `POST /v1/purge` to Fastly |
+| `propagate.ban` | `true` | Forward surrogate-key bans to Fastly (soft purge). Path/host bans have no Fastly equivalent |
+| `propagate.refresh` | `true` | Forward `POST /v1/refresh` to Fastly as a soft purge |
+| `propagate.writes` | `false` | Opt-in: forward data-plane writes (invalidating POST/PUT/DELETE) to Fastly |
+
+A URL purge at Fastly is a `PURGE` request sent to the URL itself (up to eight at a time) and carries no API token. A URL purge must be an `https://` URL.
 
 ### `experimental`
 

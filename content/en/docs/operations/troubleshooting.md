@@ -241,8 +241,8 @@ under extreme load:
    over-limit connections get an instant `503 + Connection: close` at
    accept, counted exactly by `bouine_conn_rejections_total`.
 
-2. **Set `upstream_pools[].connect.max_connections`** per pool to limit
-   upstream connection count.
+2. **Set `upstream_pools[].connect.max_concurrent_fetches`** per pool to limit
+   concurrent origin fetches (renamed from `max_connections` in v0.9.0).
 
 3. **Set `upstream_pools[].connect.response_header_timeout`** to abort
    slow-origin fetches that hold connections open.

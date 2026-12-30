@@ -52,8 +52,10 @@ These are always accessible without authentication — required for K8s probes a
 | `/v1/refresh` | POST | ✓ | `{"surrogate_key":"product-456"}` (since v0.7.0) | `{"status":"refreshed","count":N}` — soft-purges every cached object carrying the surrogate tag |
 | `/v1/auth/check` | GET | ✓ | — | `{"status":"ok"}` _(only mounted when admin token is configured)_ |
 | `/v1/cloudflare/status` | GET | ✓ | — | Cloudflare status JSON _(only mounted when Cloudflare is configured)_ |
+| `/v1/cdn/status` | GET | ✓ | — | Status of every configured CDN (Cloudflare, Fastly, …) since v0.9.0 |
+| `/v1/cdn/propagate` | POST | ✓ | — | Send a purge to every configured CDN since v0.9.0 |
 | `/v1/stats` | GET | ✓ | — | Runtime stats JSON (store entries, ring info, URL ring) |
-| `/v1/config` | GET | ✓ | — | Read-only JSON view of the running configuration |
+| `/v1/config` | GET | ✓ | — | Read-only JSON view of the running configuration. **Since v0.9.0**, secrets (admin token, CDN API tokens, TLS keys) are redacted |
 | `/v1/config/hot` | GET | ✓ | — | List hot-config knobs with live value and source (since v0.6.0) |
 | `/v1/config/hot` | POST | ✓ | — | Apply a validated hot-config point mutation (since v0.6.0); fans out to peers in strong mode |
 | `/v1/config/reload` | POST | ✓ | — | Apply the daemon's boot config file to the running daemon (since v0.6.0, experimental, behind `experimental.config_reload`). Since v0.7.0: a differing `path` is rejected with 400, the route table and pool targets swap live in one atomic snapshot, and in strong mode the reload fans out to peers (see below) reporting `applied_all` / `applied_local_only` / `stale_config` |
