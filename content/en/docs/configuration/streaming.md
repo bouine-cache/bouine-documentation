@@ -38,7 +38,7 @@ at header time, not after the (endless) body.
 | `X-Cache` | `BYPASS` — the cache read is skipped entirely |
 | Storage | Never stored |
 | Singleflight | Never collapsed; each client gets its own origin fetch |
-| Fetch slot | Released at header time — a live stream does not hold a `max_fetch_concurrency` slot |
+| Fetch slot | Released at header time — a live stream does not hold a fetch-semaphore slot |
 | Flushing | Each event is flushed to the client as it arrives |
 | Origin read budget | 10-minute **idle** budget, reset on every event — a live stream is never cut by wall clock |
 | Client write budget | Idle-based (5 min re-armed per write on the H1 fast path, 1 h absolute without it) |
@@ -66,10 +66,10 @@ result.
   nginx `proxy_read_timeout` / Varnish `between_bytes_timeout` in spirit.
 - **Many concurrent streams**: each stream holds one client connection and
   one origin connection for its lifetime. Raise
-  `upstream_pools[].connect.max_connections` (default 64) on pools fronting
-  SSE-heavy routes, and `listen.max_connections` for the data plane.
-  `max_fetch_concurrency` does **not** need raising — streams release
-  their fetch slot at header time.
+  `upstream_pools[].connect.max_concurrent_fetches` (default 256 since v0.9.0)
+  on pools fronting SSE-heavy routes, and `listen.max_connections` for the
+  data plane. The fetch semaphore does **not** need raising for streams —
+  streams release their fetch slot at header time.
 - **Hung origins**: a hinted fetch whose origin accepts the connection but
   never sends headers pins one fetch slot for up to the 10-minute idle
   budget (instead of `response_header_timeout`). Only requests that
@@ -82,7 +82,7 @@ result.
 | Stream ends after ~10 min of silence | Idle budget fired — the origin stopped sending without heartbeats |
 | Stream ends at exactly `fetch_timeout` | The client did not send `Accept: text/event-stream` (non-hinted path) |
 | Stream ends at 1 h with the fast path disabled | Not applicable since v0.6.0 — the H1 fast path is always on; use `listen.idle_timeout` to bound idle keep-alive connections instead |
-| `503 + Retry-After` at stream start | Fetch queue was full for `fetch_wait_timeout` — raise `max_fetch_concurrency` or investigate origin latency |
+| `503 + Retry-After` at stream start | Fetch queue was full for `fetch_wait_timeout` — raise the pool's `connect.max_concurrent_fetches` or investigate origin latency |
 
 ## Streaming misses
 
@@ -106,6 +106,7 @@ goroutines park waiting for a fetch slot, pile up without bound, and the
 pod enters a non-recovering livelock. bouine sheds instead.
 
 When a foreground miss cannot acquire an origin-fetch slot (bounded by
+the pool-level `connect.max_concurrent_fetches` since v0.9.0, previously
 `max_fetch_concurrency` per route) within `fetch_wait_timeout`
 (default 100 ms, validated max 1 s):
 
@@ -121,12 +122,12 @@ for alerting.
 
 ### Which fetches hold a fetch slot
 
-`max_fetch_concurrency` bounds the **foreground fill** fetches only. Since
-v0.7.6 the other fetch classes never take one:
+The pool-level fetch semaphore bounds the **foreground fill** fetches only.
+Since v0.7.6 the other fetch classes never take a slot:
 
 | Fetch class | Bound |
 |---|---|
-| Buffered miss fill, streaming tee | `max_fetch_concurrency` (per route) |
+| Buffered miss fill, streaming tee | `connect.max_concurrent_fetches` (per pool, since v0.9.0) |
 | Synchronous revalidation (request path) | The connection that triggered it — `listen.max_connections` |
 | Shed refill (rewarm after a shed miss) | The rewarm pool |
 | Background refresh / revalidation | `refresh_concurrency` and the revalidation pool |
@@ -136,27 +137,33 @@ synchronous revalidation took a fetch slot whenever one happened to be
 free, and bypassed the semaphore entirely when it was full — so it
 bounded nothing, but it could consume the last free slot and make a
 concurrent miss park for `fetch_wait_timeout` and then shed with 503 even
-though the taking fetch never needed the slot. Budgeting
-`max_fetch_concurrency` therefore does not need to account for refresh or
+though the taking fetch never needed the slot. Budgeting the fetch
+semaphore therefore does not need to account for refresh or
 revalidation traffic.
 
-**Since v0.6.0 the built-in `max_fetch_concurrency` default is
-256 (previously 32):** a miss holds its fetch-semaphore slot for roughly the
-origin latency, so a route sustains at most `slots / origin-latency` misses
-per second — 32 slots capped at ~640 misses/s against a 50 ms origin and shed
-~75% of misses above that on a 10% miss-rate / 25k RPS profile, while 256
-sustains ~5 100 misses/s at the same latency with zero sheds. Buffered misses
-are still capped per-fetch by `max_response_bytes` (worst case
-`256 × 2 × max_response_bytes` across a route), so size
-`slots × 2 × max_response_bytes` within about two thirds of `GOMEMLIMIT` on
-small pods.
+**Since v0.9.0 the fetch semaphore moved from per-route
+(`max_fetch_concurrency`, default 256 since v0.6.0, previously 32) to
+per-pool (`connect.max_concurrent_fetches`, default 256):** a miss holds
+its fetch-semaphore slot for roughly the origin latency, so a pool sustains
+at most `slots / origin-latency` misses per second — 32 slots capped at
+~640 misses/s against a 50 ms origin and shed ~75% of misses above that on
+a 10% miss-rate / 25k RPS profile, while 256 sustains ~5 100 misses/s at the
+same latency with zero sheds. Buffered misses are still capped per-fetch by
+`max_response_bytes` (worst case `256 × 2 × max_response_bytes` across a
+pool), so size `slots × 2 × max_response_bytes` within about two thirds of
+`GOMEMLIMIT` on small pods.
 
 ```yaml
+upstream_pools:
+  - name: app
+    targets: ["http://app:8080"]
+    connect:
+      max_concurrent_fetches: 256
+
 routes:
   - match: { path_prefix: / }
     pool: app
     cache:
-      max_fetch_concurrency: 256
       fetch_wait_timeout: 100ms
 ```
 
@@ -164,5 +171,5 @@ The wait bound exists to absorb sub-second fetch-queue bursts, not to
 queue through a sustained overload: when arrival rate exceeds drain rate,
 no finite wait drains the queue, so a longer bound only holds goroutines
 (and their connections) longer before shedding them. Raise
-`max_fetch_concurrency` or scale out instead of raising
+`max_concurrent_fetches` or scale out instead of raising
 `fetch_wait_timeout`.

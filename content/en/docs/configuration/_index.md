@@ -112,4 +112,4 @@ routes:
           - x-forwarded-for
 ```
 
-The exhaustive field-by-field reference for every key above (listen, storage, cluster, routes, upstream pools, metrics, admin, tracing, cloudflare, experimental) lives in [YAML configuration reference](/docs/reference/config/).
+The exhaustive field-by-field reference for every key above (listen, storage, cluster, routes, upstream pools, metrics, admin, tracing, cloudflare, fastly, experimental) lives in [YAML configuration reference](/docs/reference/config/).

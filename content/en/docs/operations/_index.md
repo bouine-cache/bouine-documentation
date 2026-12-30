@@ -11,5 +11,5 @@ description: "Runbook for operating bouine: lifecycle, authentication, cache inv
 - [Observability guide](observability/) — deploy a full Prometheus/Loki/Tempo/Grafana Alloy stack for bouine.
 - [Dashboard](dashboard/) — built-in operator dashboard: live metrics, route performance, cluster health, and one-click invalidation.
 - [Kubernetes operations](kubernetes/) — scaling, rolling updates, and cluster health.
-- [Cloudflare CDN propagation](cloudflare/) — forward invalidations to Cloudflare's edge cache.
+- [CDN propagation (Cloudflare & Fastly)](cloudflare/) — forward invalidations to Cloudflare or Fastly edge caches.
 - [Troubleshooting](troubleshooting/) — common production issues and runbook quick reference.

@@ -1,20 +1,32 @@
 ---
-title: "Propagation Cloudflare CDN"
+title: "Propagation CDN (Cloudflare & Fastly)"
 weight: 8
-description: "Forward bouine cache invalidation operations to Cloudflare's edge so both caches stay in sync."
+description: "Forward bouine cache invalidation operations to Cloudflare or Fastly edge caches so both caches stay in sync."
 ---
 
 ## Overview
 
-When bouine sits behind Cloudflare (or any scenario where Cloudflare caches
-responses delivered through bouine), invalidating a URL in bouine is not
-enough — the entry may also be cached at the Cloudflare edge.
+When bouine sits behind a CDN (Cloudflare, Fastly, or any scenario where the
+CDN caches responses delivered through bouine), invalidating a URL in bouine
+is not enough — the entry may also be cached at the CDN edge.
 
 {{< cf-propagation-diagram >}}
 
-The **Cloudflare CDN propagation** feature forwards bouine purge, ban, and
-refresh operations to the [Cloudflare Cache API](https://developers.cloudflare.com/api/resources/cache/methods/purge/)
-so both caches are invalidated atomically from the operator's point of view.
+The **CDN propagation** feature forwards bouine purge, ban, and refresh
+operations to the CDN's purge API so both caches are invalidated atomically
+from the operator's point of view. Cloudflare has been supported since earlier
+versions; **Fastly support was added in v0.9.0**.
+
+### Multi-CDN management (since v0.9.0)
+
+When multiple CDNs are configured, bouine exposes unified endpoints:
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/v1/cdn/status` | GET | Lists every configured CDN with its enabled status, last error, and last success |
+| `/v1/cdn/propagate` | POST | Sends a purge to every configured CDN simultaneously |
+
+The operations dashboard shows the status of every configured CDN.
 
 ### Mapping strategy
 
@@ -32,6 +44,37 @@ Regex-based bans that contain metacharacters (e.g. `.*`, `[0-9]+`, `|`) cannot
 be expressed as Cloudflare prefix or hostname purges and are therefore skipped.
 The `bouine_cloudflare_purge_skipped_total{reason="..."}` counter records each
 skipped invalidation so you can alert on them.
+
+---
+
+## Fastly (since v0.9.0)
+
+Fastly propagation works the same way as Cloudflare but with a few differences:
+
+| bouine operation | Fastly API call |
+|---|---|
+| `POST /v1/purge` (URL) | `PURGE` request sent to the URL itself (up to 8 at a time, no API token on the URL purge) |
+| `POST /v1/ban` with `surrogate_key` | Soft purge via the Fastly purge API |
+| `POST /v1/refresh` (URL or surrogate key) | Soft purge |
+| `POST /v1/ban` with `path_regex` or `host_regex` | Skipped — no Fastly equivalent, counted as skipped |
+
+```yaml
+fastly:
+  service_id: "your-service-id"
+  # api_token is not set here; inject via FASTLY_API_TOKEN env var
+  async: true
+  timeout: 10s
+  propagate:
+    purge: true
+    ban: true
+    refresh: true
+    writes: false   # opt-in: forward data-plane writes (invalidating POST/PUT/DELETE)
+```
+
+A URL purge at Fastly is a `PURGE` request sent to the URL itself and carries
+no API token — the token is for the purge API alone. A URL purge must be an
+`https://` URL, since Fastly purges nothing over plain HTTP on a service that
+forces HTTPS.
 
 ---
 

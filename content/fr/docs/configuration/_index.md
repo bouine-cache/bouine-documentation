@@ -57,5 +57,5 @@ routes:
 - **Collapse des miss froid sans include_headers** onto one fill flight, served from the store (ADR-0066, v0.6.0).
 - **Plafond de bans** relevé de 1024 à **4096**, registration O(1) et bans surrogate appliqués via un ensemble lock-free (v0.6.0).
 
-La référence champ par champ exhaustive (listen, storage, cluster, routes, upstream pools, métriques, admin, tracing, cloudflare, expérimental) se trouve dans la [référence de configuration YAML](/docs/reference/config/).
+La référence champ par champ exhaustive (listen, storage, cluster, routes, upstream pools, métriques, admin, tracing, cloudflare, fastly, expérimental) se trouve dans la [référence de configuration YAML](/docs/reference/config/).
 

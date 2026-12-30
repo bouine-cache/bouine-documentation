@@ -45,6 +45,10 @@ cluster:
   ban_ttl: 24h                      # how long invalidation bans stay active (≥ 1s when set)
 ```
 
+> **Since v0.9.0**, strong-mode-only options set in eventual or single-node mode
+> surface as non-fatal config advisories (`Config.Warnings`) logged at startup and
+> on config reload, plus matching dashboard insights.
+
 The `peer_max_idle_conn_duration` ↔ `admin.idle_timeout` ordering matters:
 peer RPCs ride keep-alive connections pooled by the client. If the admin
 server reaps an idle connection before the client closes it, the next

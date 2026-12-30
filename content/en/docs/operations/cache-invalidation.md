@@ -159,12 +159,15 @@ The **Invalidation** view in the [operator dashboard](/docs/operations/dashboard
 
 The **Recent invalidations** list updates immediately after each successful operation, showing the operation type, argument, and relative timestamp.
 
-## Cloudflare CDN propagation
+## CDN propagation (Cloudflare & Fastly)
 
-When bouine sits behind Cloudflare, invalidation operations can be forwarded to
-the Cloudflare Cache API so both caches are cleared together.
+When bouine sits behind a CDN (Cloudflare or Fastly), invalidation operations can
+be forwarded to the CDN's purge API so both caches are cleared together. Since
+v0.9.0, `GET /v1/cdn/status` lists every configured CDN and `POST /v1/cdn/propagate`
+sends a purge to all of them at once.
 
-See [Cloudflare CDN propagation](/docs/operations/cloudflare/) for full setup
-instructions, mapping strategy (URL→PurgeSingleFile, surrogate-key→PurgeByTags,
-literal regex→PurgeByPrefixes/Hostnames), async mode, Kubernetes secret wiring,
+See [CDN propagation](/docs/operations/cloudflare/) for full setup
+instructions, mapping strategy (Cloudflare: URL→PurgeSingleFile,
+surrogate-key→PurgeByTags, literal regex→PurgeByPrefixes/Hostnames; Fastly:
+URL→PURGE request, surrogate-key→soft purge), async mode, Kubernetes secret wiring,
 and monitoring metrics.

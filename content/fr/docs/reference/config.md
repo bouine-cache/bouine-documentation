@@ -1,7 +1,7 @@
 ---
 title: "Référence de configuration YAML"
 weight: 95
-description: "Référence champ par champ du fichier de configuration YAML de bouine : listen, storage, cluster, routes, upstream pools, métriques, admin, tracing, cloudflare, expérimental."
+description: "Référence champ par champ du fichier de configuration YAML de bouine : listen, storage, cluster, routes, upstream pools, métriques, admin, tracing, cloudflare, fastly, expérimental."
 ---
 
 ## Référence des champs
@@ -59,10 +59,10 @@ description: "Référence champ par champ du fichier de configuration YAML de bo
 | `cache.bypass_on_cookie_names` | Noms de cookies qui contournent entièrement le cache pour une requête qui en porte l'un d'eux — même contrat que `bypass_on_cookie`, limité aux noms listés (depuis v0.5.27). Les requêtes ne portant que des cookies non listés participent au cache selon RFC 9111. Correspondance insensible à la casse sur le token de nom, dans chaque position et sur chaque ligne `Cookie` répétée. Plafond 16 noms ; mutuellement exclusif avec `bypass_on_cookie`. Voir [Cookie-name bypass](/docs/configuration/cache-policy/#cookie-name-bypass-since-v0527). |
 | `cache.bypass_on_user_agent` | Motifs glob `*` d'User-Agent qui contournent entièrement le cache (depuis v0.5.27) : la requête est proxiée vers l'origine avec `X-Cache: BYPASS`. Correspondance insensible à la casse sur la chaîne UA complète ; `*` est le seul joker ; un motif exact correspond à la chaîne entière (`*Bot*` pour une sous-chaîne). Plafond 16 entrées / 256 o. À déclarer une fois via `route_defaults.cache.bypass_on_user_agent`. Voir [User-Agent bypass](/docs/configuration/cache-policy/#user-agent-bypass-since-v0527). |
 | `cache.key.cookie_presence` | Noms de cookies dont la **présence** (jamais la valeur) ajoute un bit de clé chacun à la clé de variante Vary (depuis v0.5.27) — pour les origines qui rendent un contenu différent selon l'existence d'un cookie de consentement. Plafond 16 noms (jusqu'à 2^N combinaisons) ; mutuellement exclusif avec les deux boutons de bypass ; identique sur tous les nœuds du cluster. Voir [Cookie presence keying](/docs/configuration/cache-policy/#cookie-presence-keying-since-v0527). |
-| `cache.max_fetch_concurrency` | Nombre maximal de **fetch de remplissage** origin simultanés pour cette route (défaut **256 depuis v0.6.0**, précédemment 32) : le miss fill bufferisé et le tee de streaming. Depuis v0.7.6 aucune autre classe de fetch ne prend de slot — la revalidation synchrone est bornée par la connexion, les refills après shed par le pool de rewarm, et le refresh/revalidate en arrière-plan par `refresh_concurrency` et le pool de revalidation |
+| `cache.max_fetch_concurrency` | — (supprimé en v0.9.0) : le contrôle d'admission des fetchs origin est désormais un sémaphore au niveau du pool, dimensionné par `connect.max_concurrent_fetches` (défaut 256). Les configs définissant `cache.max_fetch_concurrency` échouent au parsing strict — supprimez la clé |
 | `cache.max_variants` | Plafond de variantes Vary distinctes stockées par clé primaire pour cette route (défaut intégré 1024, depuis v0.5.25 ; négatif rejeté, le plafond ne peut pas être désactivé ; `vary_cap_hits_total` s'incrémente quand il est atteint) |
 | `cache.fetch_timeout` | Timeout origin par route (en-tête + corps). Sans valeur explicite, la route hérite de `connect.response_header_timeout` du pool (défaut 30s) ; avec une valeur, elle est appliquée telle quelle — une route peut dépasser le réglage du pool (sémantique depuis v0.5.11) ; les fetchs sans slot (refresh/revalidation en arrière-plan depuis v0.7.6) démarrent le chrono au début du fetch |
-| `cache.fetch_wait_timeout` | Durée d'attente d'un slot de fetch avant shedding (défaut 100ms, max 1s) : objet périmé servi si disponible, sinon 503 + `Retry-After: 1`. Seuls les fetchs de remplissage foreground font la queue ici (voir `cache.max_fetch_concurrency`) |
+| `cache.fetch_wait_timeout` | Durée d'attente d'un slot de fetch (borné par `connect.max_concurrent_fetches` au niveau pool depuis v0.9.0) avant shedding (défaut 100ms, max 1s) : objet périmé servi si disponible, sinon 503 + `Retry-After: 1`. Seuls les fetchs de remplissage foreground font la queue ici |
 | `request.forwarded` | Injection d'en-têtes d'identité client sur les fetchs vers l'origine (depuis v0.5.27) : `X-Forwarded-For` (ajoute l'adresse du peer immédiat de bouine, jamais de réécriture), `X-Forwarded-Proto` (le schéma reçu), `X-Forwarded-Host` (le Host reçu) et `Via: 1.1 bouine` (RFC 9110 §7.6.3). Quatre formes YAML : `standard` (les quatre en-têtes), une liste de tokens (`[client_ip, proto]`), l'opt-out (`false`/`none`), ou le mapping complet avec `max_append` (défaut 5, plage 1–64). Jamais sur le chemin de hit, jamais dans la clé de cache. Exige un pool ; mutuellement exclusif avec les `header_set` visant les mêmes en-têtes. À déclarer une fois via `route_defaults.request.forwarded`. Voir la section « En-têtes forwarded » ci-dessous |
 
 ### `route_defaults`
@@ -109,6 +109,22 @@ route_defaults:
 | `api_token` | Jeton API Cloudflare (permission Cache Purge) |
 | `async` | Mode asynchrone (par défaut: true) |
 | `propagate` | Quelles opérations propager (purge, ban, refresh) |
+
+### `fastly` (depuis v0.9.0)
+
+Propagation CDN Fastly. Voir [Propagation CDN](/docs/operations/cloudflare/) pour les endpoints unifiés `/v1/cdn/status` et `/v1/cdn/propagate`.
+
+| Champ | Description |
+|------|-------------|
+| `service_id` | ID de service Fastly (non secret) |
+| `api_token` | Jeton API Fastly avec permissions de purge. Préférez la variable d'env `FASTLY_API_TOKEN` |
+| `async` | Mode asynchrone (par défaut: true) |
+| `timeout` | Timeout par appel API Fastly (défaut: 10s) |
+| `batch.max_pending` | Max items retenus dans un batch (défaut 10000) ; au-delà, refusés et comptés `batch_full` |
+| `propagate.purge` | Propager `POST /v1/purge` vers Fastly |
+| `propagate.ban` | Propager les bans par surrogate-key vers Fastly (soft purge). Les bans par path/host n'ont pas d'équivalent Fastly |
+| `propagate.refresh` | Propager `POST /v1/refresh` vers Fastly (soft purge) |
+| `propagate.writes` | Opt-in : propager les écritures data-plane (POST/PUT/DELETE invalidants) vers Fastly |
 
 ### `tracing`
 

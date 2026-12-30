@@ -45,6 +45,26 @@ varying TTLs, conditional requests (ETag revalidation), and `Vary` headers.
 
 ## Results
 
+### v0.9.0 vs v0.8.1 release A/B (5000 RPS, single node, hot-only 512 MiB)
+
+Ten interleaved 5-minute arms at 5,000 req/s on a Cloudflare-shaped traffic profile
+(medians of five arms per version). Full evidence:
+`cache-stress-test/results/RELEASE-AB-0.8.1-0.9.0-FINAL-20261230.md`.
+
+| Traffic class (share) | v0.8.1 p50 | v0.9.0 p50 | Δ | v0.8.1 p90 | v0.9.0 p90 |
+|---|---:|---:|---:|---:|---:|
+| Deep miss (3.0%) | 1,084 µs | 921 µs | **−15.0%** | 2,177 µs | 1,826 µs |
+| Short-lived miss (21.6%) | 771 µs | 684 µs | **−11.3%** | 1,576 µs | 1,373 µs |
+| Revalidation (0.2%) | 1,053 µs | 931 µs | **−11.6%** | 2,070 µs | 1,780 µs |
+| Hit (53.6%) | 310 µs | 304 µs | −1.9% | 668 µs | 638 µs |
+| POST dynamic (21.6%) | 834 µs | 860 µs | +3.1% | 1,754 µs | 1,759 µs |
+| **Overall** | 534 µs | 505 µs | **−5.4%** | 1,346 µs | 1,267 µs |
+
+For the same load, v0.9.0 uses 5–10% less CPU (1.02–1.09 vs 1.12–1.14 cores) at a
+flat memory peak (737–749 MiB), and held latency better under node contention
+episodes (+8–13% vs +15–20%). The GET miss and revalidation classes targeted by the
+direct-path arc improved −11 to −15%.
+
 ### Scenario 3.2 — Hit-Only (3000 RPS, 100% cache hits)
 
 Pure cache-hit performance. Every request finds a fresh cached response.

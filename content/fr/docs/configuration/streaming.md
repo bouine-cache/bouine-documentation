@@ -38,7 +38,7 @@ moment des en-têtes, pas après le corps (interminable).
 | `X-Cache` | `BYPASS` — la lecture du cache est entièrement ignorée |
 | Stockage | Jamais stocké |
 | Singleflight | Jamais fusionné ; chaque client reçoit son propre fetch origin |
-| Slot de fetch | Libéré au moment des en-têtes — un flux live ne consomme pas de slot `max_fetch_concurrency` |
+| Slot de fetch | Libéré au moment des en-têtes — un flux live ne consomme pas de slot de sémaphore de fetch |
 | Flush | Chaque événement est flushé au client dès son arrivée |
 | Budget de lecture origin | Budget d'inactivité de 10 minutes, réinitialisé à chaque événement — un flux actif n'est jamais coupé par l'horloge |
 | Budget d'écriture client | Basé sur l'inactivité (5 min réarmés par écriture sur le fast path H1, 1 h absolu sans lui) |
@@ -67,9 +67,9 @@ partageable.
   se reconnectent.
 - **Nombreux flux simultanés** : chaque flux occupe une connexion client et
   une connexion origin pendant toute sa durée. Augmentez
-  `upstream_pools[].connect.max_connections` (défaut 64) sur les pools qui
+  `upstream_pools[].connect.max_concurrent_fetches` (défaut 256 depuis v0.9.0) sur les pools qui
   desservent des routes SSE lourdes, et `listen.max_connections` pour le
-  data plane. `max_fetch_concurrency` n'a **pas** besoin d'être augmenté —
+  data plane. La sémaphore de fetch n'a **pas** besoin d'être augmentée —
   les flux libèrent leur slot au moment des en-têtes.
 - **Origines bloquées** : un fetch annoncé dont l'origine accepte la
   connexion mais n'envoie jamais d'en-têtes immobilise un slot de fetch
@@ -84,7 +84,7 @@ partageable.
 | Le flux se termine après ~10 min de silence | Budget d'inactivité atteint — l'origine a cessé d'envoyer sans heartbeat |
 | Le flux se termine à exactement `fetch_timeout` | Le client n'a pas envoyé `Accept: text/event-stream` (chemin non annoncé) |
 | Le flux se termine à 1 h avec le fast path désactivé | Non applicable depuis v0.6.0 — le fast path H1 est toujours actif ; utilisez `listen.idle_timeout` pour borner les connexions keep-alive inactives |
-| `503 + Retry-After` au démarrage du flux | File de fetch pleine pendant `fetch_wait_timeout` — augmentez `max_fetch_concurrency` ou investiguez la latence origin |
+| `503 + Retry-After` au démarrage du flux | File de fetch pleine pendant `fetch_wait_timeout` — augmentez `connect.max_concurrent_fetches` du pool ou investiguez la latence origin |
 
 ## Miss en streaming
 
@@ -109,7 +109,7 @@ fetch, s'accumulent sans limite, et le pod entre dans un livelock sans
 recouvrement. bouine shedde à la place.
 
 Quand un miss au premier plan ne peut pas acquérir un slot de fetch origin
-(borné par `max_fetch_concurrency` par route) dans `fetch_wait_timeout`
+(borné par `connect.max_concurrent_fetches` au niveau pool depuis v0.9.0) dans `fetch_wait_timeout`
 (défaut 100 ms, max validé 1 s) :
 
 1. Un **objet périmé dans le périmètre est servi périmé** (style RFC 5861), ou
@@ -122,13 +122,13 @@ taux de shedding pour l'alerting.
 
 ### Quels fetchs occupent un slot
 
-`max_fetch_concurrency` ne borne que les fetchs de **remplissage au
+Le sémaphore de fetch au niveau pool ne borne que les fetchs de **remplissage au
 premier plan**. Depuis v0.7.6 les autres classes de fetch n'en prennent
 jamais :
 
 | Classe de fetch | Borne |
 |---|---|
-| Miss fill bufferisé, tee de streaming | `max_fetch_concurrency` (par route) |
+| Miss fill bufferisé, tee de streaming | `connect.max_concurrent_fetches` (par pool, depuis v0.9.0) |
 | Revalidation synchrone (chemin de requête) | La connexion qui l'a déclenchée — `listen.max_connections` |
 | Refill après shed (rewarm d'un miss sheddé) | Le pool de rewarm |
 | Refresh / revalidation en arrière-plan | `refresh_concurrency` et le pool de revalidation |
